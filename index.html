@@ -301,7 +301,7 @@ function renderTiming(){
 let sendTimer=null,retry=null;
 function queueSend(){st.sent='Sending…';renderTiming();clearTimeout(sendTimer);sendTimer=setTimeout(sendTiming,1200)}
 async function sendTiming(again){
-  clearTimeout(retry);
+  clearTimeout(retry);sendTimer=null;
   if(!cfg.wkey){st.sent='Saved on this phone only. Add the timing channel Write key in Settings to send it to the rooftop box.';renderTiming();return}
   try{const r=await fetch(`https://api.thingspeak.com/update?api_key=${encodeURIComponent(cfg.wkey)}&field1=${cfg.iv}&field2=${cfg.fast?1:0}`);
     const n=(await r.text()).trim();
@@ -310,7 +310,7 @@ async function sendTiming(again){
   catch(e){st.sent="Couldn't send to the rooftop box. Check the Write key in Settings and your internet."}
   renderTiming();
 }
-$('seg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cfg.iv=+b.dataset.s;save();queueSend();render()});
+$('seg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cfg.iv=+b.dataset.s;save();queueSend();render();restartPoll()});
 $('fastTog').addEventListener('click',()=>{cfg.fast=cfg.fast?0:1;save();queueSend()});
 
 function gauge(i,p){
@@ -469,7 +469,8 @@ async function loadTiming(){
     if(iv>=20&&!sendTimer){cfg.iv=iv;if(!isNaN(fa))cfg.fast=fa?1:0;save();renderTiming();render()}}catch(e){}
 }
 let poll=null;
-function restartPoll(){clearInterval(poll);poll=setInterval(load,60000)}
+function pollMs(){const s=st.s||{};return (cfg.iv<=60||+s.fast>0||+s.next<=60)?15000:60000}
+function restartPoll(){clearTimeout(poll);poll=setTimeout(async()=>{await load();restartPoll()},pollMs())}
 fillForm();renderTiming();render();load();loadTiming();restartPoll();setInterval(render,15000);
 
 
