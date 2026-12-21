@@ -186,7 +186,7 @@ button,input{font:inherit}
       <li><b>Level sensor (AJ-SR04M, waterproof)</b> on the front of each lid, about 14 cm from the centre, away from the inlet at the back. It sits in its own hole, pointing straight down, face about 5 mm below the lid.</li>
       <li><b>Temperature probe</b> inside Tank 1, 10 cm below the lid, on the side towards Tank 2. It measures the air the sound travels through, so the levels stay accurate in summer and winter.</li>
       <li><b>Rooftop box</b> on the back wall between the tanks, near its top edge, with the small solar panel sloped on top. All cables enter from the bottom with a drip loop.</li>
-      <li><b>100% means water at the overflow, 0% means water at the outlet.</b> 0% means water at the outlet (about 15 cm deep, the lowest usable level). Almost full (warning) is 107 cm deep, 23 cm below the sensor. 100% is the overflow danger level, 110 cm deep, 20 cm below the sensor.</li>
+      <li><b>100% means water at the overflow, 0% means the tank is empty (bottom).</b> 0% is the tank bottom, 130 cm below the sensor, so the page always shows the real water left. The outlet is about 15 cm deep, so the last ~12% may not reach the taps; the low alert at 20% warns you before that. Almost full (warning) is 107 cm deep, 23 cm below the sensor. 100% is the overflow danger level, 110 cm deep, 20 cm below the sensor.</li>
     </ol>
   </div>
 </section>
@@ -228,21 +228,21 @@ input[type=range]{width:100%;min-height:44px;accent-color:var(--water)}
       <h3>Tank 1</h3>
       <label>Name<input type="text" id="n0"></label>
       <div class="row">
-        <label>Usable litres (outlet to overflow)<input type="number" id="c0" min="1"></label>
+        <label>Litres from bottom to overflow (100%)<input type="number" id="c0" min="1"></label>
         <label>Low alert below (%)<input type="number" id="a0" min="0" max="100"></label>
       </div>
       <div class="row">
-        <label>Sensor to water at the outlet, 0% (cm)<input type="number" id="e0" min="1" step="0.1"></label>
+        <label>Sensor to tank bottom, 0% (cm)<input type="number" id="e0" min="1" step="0.1"></label>
         <label>Sensor to water when full, 100% (cm)<input type="number" id="f0" min="0" step="0.1"></label>
       </div>
       <h3>Tank 2</h3>
       <label>Name<input type="text" id="n1"></label>
       <div class="row">
-        <label>Usable litres (outlet to overflow)<input type="number" id="c1" min="1"></label>
+        <label>Litres from bottom to overflow (100%)<input type="number" id="c1" min="1"></label>
         <label>Low alert below (%)<input type="number" id="a1" min="0" max="100"></label>
       </div>
       <div class="row">
-        <label>Sensor to water at the outlet, 0% (cm)<input type="number" id="e1" min="1" step="0.1"></label>
+        <label>Sensor to tank bottom, 0% (cm)<input type="number" id="e1" min="1" step="0.1"></label>
         <label>Sensor to water when full, 100% (cm)<input type="number" id="f1" min="0" step="0.1"></label>
       </div>
       <label class="ck"><input type="checkbox" id="swap"> Swap Tank 1 and Tank 2 readings</label>
@@ -263,9 +263,9 @@ input[type=range]{width:100%;min-height:44px;accent-color:var(--water)}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
-const DEF={t:[{n:'Tank 1',c:865,a:20,e:115,f:20,w:23},{n:'Tank 2',c:865,a:20,e:115,f:20,w:23}],ch:'3625390',tch:'3625391',wkey:'',iv:600,fast:1,swap:false};
+const DEF={t:[{n:'Tank 1',c:1000,a:20,e:130,f:20,w:23},{n:'Tank 2',c:1000,a:20,e:130,f:20,w:23}],ch:'3625390',tch:'3625391',wkey:'',iv:600,fast:1,swap:false};
 let cfg=JSON.parse(JSON.stringify(DEF));
-try{const s=JSON.parse(localStorage.getItem('tanks-cfg-v6'));if(s&&s.t)cfg=Object.assign(cfg,s)}catch(e){}
+try{let s=JSON.parse(localStorage.getItem('tanks-cfg-v7'));if(!s){s=JSON.parse(localStorage.getItem('tanks-cfg-v6'));if(s&&s.t)s.t.forEach(k=>{if(+k.e===115){k.e=130;if(+k.c===865)k.c=1000}})}if(s&&s.t)cfg=Object.assign(cfg,s)}catch(e){}
 const st={lim:[false,false],batHist:[],rise:[0,0],lvl:[0,0],shown:[0,0],vel:[0,0],dist:[null,null],good:[null,null],lpm:[0,0],bat:0,batOld:null,rssi:0,temp:null,s:{},at:0,live:false,loaded:false,err:'',sent:'',demo:false};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -276,7 +276,7 @@ const isLow=i=>st.loaded&&st.lvl[i]<cfg.t[i].a;
 const warnPct=i=>{const k=cfg.t[i];return clamp((k.e-(k.w||23))/(k.e-k.f)*100,0,100)};
 const isDanger=i=>st.loaded&&(st.lim[i]||st.lvl[i]>=99.5);
 const isWarn=i=>st.loaded&&!isDanger(i)&&st.lvl[i]>=warnPct(i)-0.5;
-const save=()=>{try{localStorage.setItem('tanks-cfg-v6',JSON.stringify(cfg))}catch(e){}};
+const save=()=>{try{localStorage.setItem('tanks-cfg-v7',JSON.stringify(cfg))}catch(e){}};
 const filling=i=>st.lpm[i]>0.3;
 const overNow=i=>st.lvl[i]>=99.5&&Date.now()-st.rise[i]<1000*Math.max(90,cfg.iv*1.5);
 const ago=s=>s<60?'Just now':s<3600?Math.round(s/60)+' min ago':s<172800?Math.round(s/3600)+' h ago':Math.round(s/86400)+' days ago';

@@ -76,7 +76,7 @@ Everything was hand-soldered on an 18 × 28 hole prototype board and tested in s
 - Each sensor sits in its own hole on the front of the lid, pointing straight down, away from the inlet
 - The temperature probe hangs 10 cm inside Tank 1, outside the sensor's sound beam
 - Measured on the real tanks: sensor to bottom 130 cm, outlet (lowest usable water) 15 cm, almost-full warning 107 cm, overflow 110 cm
-- The dashboard converts the distance to **usable water**: 0% = outlet, 100% = overflow level
+- The dashboard converts the distance to **real water left**: 0% = tank bottom (130 cm), 100% = overflow level (20 cm), about 1000 L per tank; the low alert at 20% fires before the water drops to the outlet
 
 ## 📁 Project structure
 
