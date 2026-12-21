@@ -348,7 +348,7 @@ function renderHealth(){
   const on=online(),secs=(Date.now()-st.at)/1000,s=st.s,ch=charge(),pct=batPct(st.bat);
   const h=[];
   h.push(row(on?'ok':'bad',on?'Rooftop box online':'Rooftop box offline',on?`Last report ${ago(secs).toLowerCase()}`:`No report for ${dur(secs)} (expected every ${dur(expected())})`,on?'OK':'Check'));
-  h.push(row(st.rssi>-80?'ok':'warn','WiFi',`${esc(s.ssid||'–')} · joined in ${s.conn?(+s.conn).toFixed(1)+' s':'–'}`,`${bars(st.rssi)}${sig(st.rssi)} <small style="display:inline;color:var(--mute)">${st.rssi||''} dBm</small>`));
+  h.push(row(st.rssi>-80?'ok':'warn','WiFi',`Connected · joined in ${s.conn?(+s.conn).toFixed(1)+' s':'–'}`,`${bars(st.rssi)}${sig(st.rssi)} <small style="display:inline;color:var(--mute)">${st.rssi||''} dBm</small>`));
   h.push(row(s.usb==='1'?'ok':pct<10?'bad':pct<25?'warn':'ok','Battery',`${on?'':'At last report: '}${ch[0]} · ${st.bat?st.bat.toFixed(2)+' V':'–'}${s.usb==='1'||!st.bat?'':` · lasts about ${Math.max(1,Math.round(daysLeft(pct)))} days with no sun`}${spark()}<span style="font-size:12px">${st.batHist.length>2?'Battery, last 24 h':''}</span>`,s.usb==='1'?'USB':pct+'%'));
   [0,1].forEach(i=>{const g=st.good[i];const nm=esc(cfg.t[i].n);
     if(st.lim[i]){h.push(row('ok',`${nm} sensor`,'Water is closer than the sensor can measure (under 20 cm): the tank is at the overflow level.','Full'));return}
