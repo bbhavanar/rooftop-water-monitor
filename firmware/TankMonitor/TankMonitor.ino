@@ -1,5 +1,5 @@
 // =====================================================================
-//  ROOFTOP TANK MONITOR  -  firmware v1.2
+//  ROOFTOP TANK MONITOR  -  firmware v1.3
 //  ESP32-C3 SuperMini, 2x AJ-SR04M, DS18B20, 18650 + TP4056 + solar
 //
 //  NO passwords in this file. On first start (or when you press BOOT within
@@ -27,6 +27,15 @@
 //   - status reports why it last restarted (rst=), the transmit power that
 //     worked (tx=), how many tries it needed (try=) and backlog sent (q=)
 //
+//  New in v1.3 (for WiFi at the very edge of range, where the box can join
+//  but the data gets lost):
+//   - sends each reading up to 3 times, each time with a different transmit
+//     power (13, 15, then 8.5 dBm), and remembers which power got through
+//   - after a failed upload, the next connection uses the slower but
+//     longer-range WiFi modes (802.11b/g) first
+//   - waits for the connection to settle and re-joins if it dropped
+//   - status also reports up= (upload tries) and txu= (power that sent it)
+//
 //  Blue LED after each send:  3 slow = OK | 10 fast = WiFi failed |
 //                             5 = ThingSpeak failed | 2 long = setup hotspot open
 // =====================================================================
@@ -48,7 +57,7 @@
 #include "esp_attr.h"
 #include "esp_arduino_version.h"
 
-#define FW_VERSION "1.2"
+#define FW_VERSION "1.3"
 
 // ---- Fixed project settings ----
 const char* DATA_CHANNEL_ID   = "3625390";   // Tank Monitor
@@ -59,13 +68,16 @@ const uint32_t FAST_INTERVAL_S    = 30;      // while a tank is filling
 const uint32_t MIN_INTERVAL_S     = 20;      // ThingSpeak free limit is 15 s
 const float    FILL_RISE_CM       = 2.0f;    // level rose this much -> filling
 const uint32_t OTA_EVERY_WAKES    = 6;       // also check for updates every 6 wakes
-const uint32_t WDT_SECONDS        = 120;     // restart if one cycle hangs this long
+const uint32_t WDT_SECONDS        = 180;     // restart if one cycle hangs this long
 const uint32_t JOIN_TIMEOUT_MS    = 10000;   // per join attempt
 
 // Transmit powers to try (SuperMini boards join best at low power, so start there)
 const wifi_power_t TX_STEPS[] = { WIFI_POWER_8_5dBm, WIFI_POWER_11dBm, WIFI_POWER_13dBm, WIFI_POWER_15dBm };
 const float        TX_DBM[]   = { 8.5f, 11.0f, 13.0f, 15.0f };
 const uint8_t      TX_COUNT   = 4;
+// Transmit powers tried for sending (index into TX_STEPS): 13, 15, then 8.5 dBm
+const uint8_t      UP_STEPS[] = { 2, 3, 0 };
+const uint8_t      UP_COUNT   = 3;
 
 // ---- Pin plan (same as the board) ----
 const int PIN_BAT = 3, PIN_DS = 4, PIN_SW_L = 0, PIN_SW_R = 1;
@@ -83,7 +95,7 @@ struct Keep {
   uint32_t wakeCount;
   uint32_t lastInterval;
   float    lastL, lastR;
-  uint8_t  wifiFails, fastLeft, goodTx, retried, retryQ, portalJustRan, qn;
+  uint8_t  wifiFails, fastLeft, goodTx, retried, retryQ, portalJustRan, qn, lastUpFail, upTx;
   Rec      q[QMAX];
 };
 RTC_NOINIT_ATTR Keep K;
@@ -235,6 +247,9 @@ bool connectWiFi(float &connectS) {
   for (uint8_t i = 0; i < TX_COUNT; i++) if (i != first) order[k++] = i;
   for (uint8_t a = 0; a < TX_COUNT; a++) {
     uint8_t p = order[a]; joinTries = a + 1;
+    // After a failed upload, try the slower long-range modes (b/g) first; later attempts allow b/g/n again
+    uint8_t proto = (K.lastUpFail && a < 2) ? (WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G) : (WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+    esp_wifi_set_protocol(WIFI_IF_STA, proto);
     if (best >= 0) WiFi.begin(ssid.c_str(), pass.c_str(), chan, bssid);
     else           WiFi.begin(ssid.c_str(), pass.c_str());
     WiFi.setTxPower(TX_STEPS[p]);
@@ -323,7 +338,7 @@ void setup() {
   wdtStart();
 
   esp_reset_reason_t why = esp_reset_reason();
-  if (K.magic != KEEP_MAGIC + sizeof(Keep) || K.qn > QMAX || K.goodTx >= TX_COUNT) {   // first start after power-on
+  if (K.magic != KEEP_MAGIC + sizeof(Keep) || K.qn > QMAX || K.goodTx >= TX_COUNT || K.upTx >= UP_COUNT) {   // first start after power-on
     memset(&K, 0, sizeof(K)); K.magic = KEEP_MAGIC + sizeof(Keep);
     K.lastInterval = DEFAULT_INTERVAL_S; K.lastL = -1; K.lastR = -1;
   }
@@ -420,33 +435,55 @@ void setup() {
                   ";usb=" + (onUSB ? 1 : 0) + ";ota=" + otaResult + ";wake=" + K.wakeCount +
                   ";rst=" + resetName(why) + (autoRetry ? "+retry" : "") + ";tx=" + String(TX_DBM[usedTx], 1) +
                   ";try=" + joinTries + ";q=" + K.qn;
-  bool ok = false; int code = 0; String body;
-  if (K.qn > 0 && timeValid()) {
-    // Backlog + this reading in one bulk upload, each with its real time
-    String j = String("{\"write_api_key\":\"") + key + "\",\"updates\":[";
-    for (uint8_t i = 0; i < K.qn; i++) j += recJson(K.q[i].t, K.q[i].dL, K.q[i].dR, K.q[i].mv, K.q[i].temp, 0, "") + ",";
-    j += recJson((uint32_t)time(nullptr), dL > 0 ? (int16_t)lroundf(dL * 10) : -1, dR > 0 ? (int16_t)lroundf(dR * 10) : -1,
-                 (uint16_t)lroundf(volts * 1000), isnan(tempC) ? INT16_MIN : (int16_t)lroundf(tempC * 10), rssi, status) + "]}";
-    HTTPClient http; http.setTimeout(10000);
-    http.begin(String("http://api.thingspeak.com/channels/") + DATA_CHANNEL_ID + "/bulk_update.json");
-    http.addHeader("Content-Type", "application/json");
-    code = http.POST(j); body = http.getString(); http.end();
-    ok = (code == 200 || code == 202) && body.indexOf("true") >= 0;
-    if (ok) K.qn = 0;
-  } else {
-    String enc = status; enc.replace("%", "%25"); enc.replace(" ", "%20"); enc.replace("=", "%3D"); enc.replace(";", "%3B"); enc.replace("&", "%26"); enc.replace("+", "%2B");
-    String url = String("http://api.thingspeak.com/update?api_key=") + key;
-    if (dL > 0) url += "&field1=" + String(dL, 1);
-    if (dR > 0) url += "&field2=" + String(dR, 1);
-    url += "&field3=" + String(volts, 2) + "&field4=" + String(rssi);
-    if (!isnan(tempC)) url += "&field5=" + String(tempC, 1);
-    url += "&status=" + enc;
-    HTTPClient http; http.setTimeout(8000); http.begin(url);
-    code = http.GET(); body = http.getString(); http.end();
-    ok = code == 200 && body.toInt() > 0;
+  bool ok = false; int code = 0; String body; uint8_t upTries = 0, upUsed = K.upTx; int prevCode = 1;
+  delay(300);                              // let a weak connection settle
+  for (uint8_t a = 0; a < UP_COUNT && !ok; a++) {
+    uint8_t s = (K.upTx + a) % UP_COUNT; upTries = a + 1; upUsed = s;
+    if (a > 0) {                           // ThingSpeak accepts one entry per 15 s, so wait before trying again
+      for (int w = 0; w < 16; w++) { delay(1000); wdtFeed(); }
+      if (WiFi.status() != WL_CONNECTED) { // dropped: re-join quickly
+        WiFi.reconnect();
+        unsigned long tr = millis();
+        while (WiFi.status() != WL_CONNECTED && millis() - tr < 8000) delay(150);
+        if (WiFi.status() != WL_CONNECTED) continue;
+      }
+    }
+    WiFi.setTxPower(TX_STEPS[UP_STEPS[s]]);
+    String st = status + ";up=" + (a + 1) + ";txu=" + String(TX_DBM[UP_STEPS[s]], 1);
+    if (K.qn > 0 && timeValid()) {
+      // Backlog + this reading in one bulk upload, each with its real time
+      String j = String("{\"write_api_key\":\"") + key + "\",\"updates\":[";
+      for (uint8_t i = 0; i < K.qn; i++) j += recJson(K.q[i].t, K.q[i].dL, K.q[i].dR, K.q[i].mv, K.q[i].temp, 0, "") + ",";
+      j += recJson((uint32_t)time(nullptr), dL > 0 ? (int16_t)lroundf(dL * 10) : -1, dR > 0 ? (int16_t)lroundf(dR * 10) : -1,
+                   (uint16_t)lroundf(volts * 1000), isnan(tempC) ? INT16_MIN : (int16_t)lroundf(tempC * 10), rssi, st) + "]}";
+      HTTPClient http; http.setTimeout(15000); http.setReuse(false);
+      http.begin(String("http://api.thingspeak.com/channels/") + DATA_CHANNEL_ID + "/bulk_update.json");
+      http.addHeader("Content-Type", "application/json");
+      code = http.POST(j); body = http.getString(); http.end();
+      ok = (code == 200 || code == 202) && body.indexOf("true") >= 0;
+      if (ok) K.qn = 0;
+    } else {
+      String enc = st; enc.replace("%", "%25"); enc.replace(" ", "%20"); enc.replace("=", "%3D"); enc.replace(";", "%3B"); enc.replace("&", "%26"); enc.replace("+", "%2B");
+      String url = String("http://api.thingspeak.com/update?api_key=") + key;
+      if (dL > 0) url += "&field1=" + String(dL, 1);
+      if (dR > 0) url += "&field2=" + String(dR, 1);
+      url += "&field3=" + String(volts, 2) + "&field4=" + String(rssi);
+      if (!isnan(tempC)) url += "&field5=" + String(tempC, 1);
+      url += "&status=" + enc;
+      HTTPClient http; http.setTimeout(15000); http.setReuse(false); http.begin(url);
+      code = http.GET(); body = http.getString(); http.end();
+      ok = code == 200 && body.toInt() > 0;
+      // "0" right after a try with no answer usually means that try did arrive (15 s rule): count it as sent
+      if (!ok && a > 0 && prevCode <= 0 && code == 200 && body.toInt() == 0) ok = true;
+    }
+    Serial.printf("Upload try %u at %.1f dBm: HTTP %d %s\n", (unsigned)(a + 1), TX_DBM[UP_STEPS[s]], code, body.c_str());
+    prevCode = code;
+    wdtFeed();
   }
+  K.lastUpFail = ok ? 0 : 1;
+  if (ok) K.upTx = upUsed;                 // remember the power that got through
   if (!ok) queueReading(dL, dR, volts, tempC);   // keep it for next time
-  Serial.printf("ThingSpeak: HTTP %d %s -> %s | next %lu s%s\n", code, body.c_str(), ok ? "OK" : "FAILED", (unsigned long)nextS, fast ? " (filling)" : "");
+  Serial.printf("ThingSpeak after %u tries: HTTP %d %s -> %s | next %lu s%s\n", (unsigned)upTries, code, body.c_str(), ok ? "OK" : "FAILED", (unsigned long)nextS, fast ? " (filling)" : "");
   if (ok) led(3, 400, 300); else led(5, 150, 150);
   wdtFeed();
 
