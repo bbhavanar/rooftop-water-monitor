@@ -251,12 +251,12 @@ input[type=range]{width:100%;min-height:44px;accent-color:var(--water)}
       </div>
       <label class="ck"><input type="checkbox" id="swap"> Swap Tank 1 and Tank 2 readings</label>
       <p class="note">Tick this if the levels show up on the wrong tank.</p>
+      <div id="ownerKey" hidden>
       <h3>ThingSpeak</h3>
       <div class="row">
         <label>Readings channel ID<input type="text" id="ch" inputmode="numeric"></label>
         <label>Timing channel ID<input type="text" id="tch" inputmode="numeric"></label>
       </div>
-      <div id="ownerKey" hidden>
       <label>Write API key of the timing channel<input type="password" id="wkey" autocomplete="off"></label>
       <p class="note">Only needed to change the update timing from this phone. It stays on this phone and is never part of the page.</p>
       <div id="linkBox" hidden><p class="note">Setup link for family phones: open it once on a phone and that phone can change the timing too. Keep it private, it contains the key.</p>
@@ -517,6 +517,7 @@ function restartPoll(){clearTimeout(poll);poll=setTimeout(async()=>{await load()
 (()=>{const m=location.hash.match(/key=([A-Za-z0-9]{16})/);if(!m)return;
   cfg.wkey=m[1].toUpperCase();save();st.sent='This phone is set up: it can now change the update timing.';
   try{history.replaceState(null,'',location.pathname+location.search)}catch(e){location.hash=''}})();
+if(!cfg.wkey){cfg.ch=DEF.ch;cfg.tch=DEF.tch}   /* visitors always read the real channels */
 fillForm();renderTiming();render();load().then(restartPoll);loadTiming();setInterval(render,15000);
 
 
