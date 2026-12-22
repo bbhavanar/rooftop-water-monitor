@@ -344,7 +344,7 @@ async function landed(id){for(const w of [1500,4000]){await new Promise(r=>setTi
     if(e&&+e.entry_id===id&&+e.field1===cfg.iv)return true}catch(x){return true}}return false}
 /* Family password: the timing key is stored only encrypted (AES-GCM, key from the 4-digit password with PBKDF2).
    Wrong password = it cannot be decrypted. */
-const LOCK=null;
+const LOCK={"s":"/cB34+2oJXbAYCLastp7gw==","i":"nI9PM+FjEUf06PzG","c":"03e5Jl01CsjqqARV/+s3y/JWCX49Jdr9hZU+8Os6bBQ=","n":300000};
 const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))),unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function pinKey(pin,salt,n){const m=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveKey']);
   return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:n,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
