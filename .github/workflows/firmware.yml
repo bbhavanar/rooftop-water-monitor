@@ -1,0 +1,54 @@
+# Builds the rooftop box firmware on GitHub's computers and publishes it to
+# the website's update folder (ota/), where the box downloads it by itself.
+name: Build firmware
+
+on:
+  push:
+    branches: [main]
+    paths: ["firmware/TankMonitor/**", ".github/workflows/firmware.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: firmware
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Install ESP32 board support and libraries
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.0.7
+          arduino-cli lib install "WiFiManager" "OneWire" "DallasTemperature"
+
+      - name: Compile for ESP32-C3 SuperMini
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=default \
+            --output-dir build \
+            firmware/TankMonitor
+          ls -l build
+
+      - name: Publish to the update folder
+        run: |
+          VERSION=$(grep -oP '#define FW_VERSION "\K[^"]+' firmware/TankMonitor/TankMonitor.ino)
+          mkdir -p ota
+          cp build/TankMonitor.ino.bin ota/firmware.bin
+          printf '%s' "$VERSION" > ota/version.txt
+          echo "Firmware $VERSION: $(stat -c %s ota/firmware.bin) bytes"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ota/firmware.bin ota/version.txt
+          git commit -m "Firmware $VERSION built from ${GITHUB_SHA::7}" || echo "No change"
+          git push
