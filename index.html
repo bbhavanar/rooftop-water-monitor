@@ -121,6 +121,9 @@ button,input{font:inherit}
 .seg{display:flex;flex-wrap:wrap;gap:8px}
 .seg button{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
 .seg button[aria-pressed=true]{background:var(--water);border-color:var(--water);color:#fff}
+.seg button:disabled{cursor:default;opacity:.55}.seg button[aria-pressed=true]:disabled{opacity:1}
+.tog:disabled{cursor:default;opacity:.55}
+.linkrow{display:flex;gap:8px;margin-top:8px}.linkrow input{flex:1;min-width:0}
 .est{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
 .est div{background:var(--bg);border-radius:14px;padding:10px 12px}
 .est span{display:block;font-size:12px;color:var(--mute)}
@@ -162,7 +165,8 @@ button,input{font:inherit}
 <section class="wrap">
   <div class="box">
     <h2>How often to update</h2>
-    <p class="sub">Pick how often the rooftop box measures the tanks. Faster uses more battery.</p>
+    <p class="sub">Pick how often the rooftop box measures the tanks. Faster uses more battery. One setting for the box: a change from any set-up phone shows on every phone.</p>
+    <p class="note" id="viewOnly" hidden>View only on this phone. To change the timing here, open your setup link once on this phone.</p>
     <div class="seg" id="seg" role="group" aria-label="Update interval"></div>
     <div class="sw"><div><b>Fast while filling</b><small>Every 30 seconds while a tank is filling, then back to normal.</small></div>
       <button type="button" class="tog" id="fastTog" role="switch" aria-checked="true" aria-label="Fast while filling"></button></div>
@@ -254,6 +258,8 @@ input[type=range]{width:100%;min-height:44px;accent-color:var(--water)}
       </div>
       <label>Write API key of the timing channel<input type="password" id="wkey" autocomplete="off"></label>
       <p class="note">Only needed to change the update timing from this phone. It stays on this phone and is never part of the page.</p>
+      <div id="linkBox" hidden><p class="note">Setup link for family phones: open it once on a phone and that phone can change the timing too. Keep it private, it contains the key.</p>
+        <div class="linkrow"><input type="text" id="setupLink" readonly aria-label="Setup link"><button class="btn" type="button" id="copyLink">Copy</button></div></div>
       <button class="btn" type="submit">Save settings</button>
       <p class="saved" id="saved" aria-live="polite"></p>
     </form>
@@ -293,6 +299,7 @@ function life(s){
 function renderTiming(){
   $('seg').innerHTML=IV.map(([s,l])=>`<button type="button" data-s="${s}" aria-pressed="${s===cfg.iv}">${l}</button>`).join('');
   $('fastTog').setAttribute('aria-checked',cfg.fast?'true':'false');
+  const ro=!cfg.wkey;$('viewOnly').hidden=!ro;$('fastTog').disabled=ro;$('seg').querySelectorAll('button').forEach(b=>b.disabled=ro);
   $('perDay').textContent=fmt(Math.round(86400/cfg.iv));
   $('life').textContent=life(cfg.iv);
   const w=$('iWarn');w.className='warn'+(cfg.iv<=60?' hot':'');
@@ -321,8 +328,8 @@ async function sendTiming(again){
   catch(e){st.sent="Couldn't send to the rooftop box. Check the Write key in Settings and your internet."}
   renderTiming();
 }
-$('seg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cfg.iv=+b.dataset.s;save();queueSend();render();restartPoll()});
-$('fastTog').addEventListener('click',()=>{cfg.fast=cfg.fast?0:1;save();queueSend()});
+$('seg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled||!cfg.wkey)return;cfg.iv=+b.dataset.s;save();queueSend();render();restartPoll()});
+$('fastTog').addEventListener('click',()=>{if(!cfg.wkey)return;cfg.fast=cfg.fast?0:1;save();queueSend()});
 
 function gauge(i,p){
   const y=8+(100-p)*1.0;
@@ -351,6 +358,7 @@ function charge(){
   if(st.batOld!=null){const d=st.bat-st.batOld;if(d>0.02)return ['Charging from the sun','ok'];if(d<-0.02)return ['On battery (no sun now)',''];}
   return ['Steady',''];
 }
+function boxEvery(){const n=+st.s.next,i=+st.s.int;if(!i)return 'All normal';if(+st.s.fast>0)return 'Every 30 s · filling';return 'Every '+ivLabel(n>i?n:i).replace('Real time','20 s').replace('1 hour','1 h')}
 function bars(r){const n=!r?0:r>-60?4:r>-70?3:r>-80?2:1;return `<span class="bars" aria-hidden="true">${[6,9,12,14].map((h,k)=>`<i style="height:${h}px" class="${k<n?'on':''}"></i>`).join('')}</span>`}
 const sig=r=>!r?'–':r>-60?'Excellent':r>-70?'Good':r>-80?'Fair':'Weak';
 function row(cls,title,sub,val){return `<div class="hrow"><span class="hd ${cls}"></span><div><b>${title}</b><small>${sub}</small></div><span class="v">${val}</span></div>`}
@@ -398,12 +406,12 @@ function renderStrip(){
   const on=online(),has=st.live||st.loaded,pct=st.bat?batPct(st.bat):0,ch=charge(),usb=st.s.usb==='1';
   const bcol=!st.bat?'var(--mute)':usb||pct>=25?'var(--ok)':pct>=10?'#f5b400':'var(--low)';
   $('strip').innerHTML=[
-    sc(!has?'':on?'ok':'bad',ICON.box,!has?'var(--mute)':on?'var(--ok)':'var(--low)','Rooftop box',!has?'–':on?'Online':'Offline',!has?(st.failed?'No data':'Checking…'):on?'All normal':'Missed reports'),
+    sc(!has?'':on?'ok':'bad',ICON.box,!has?'var(--mute)':on?'var(--ok)':'var(--low)','Rooftop box',!has?'–':on?'Online':'Offline',!has?(st.failed?'No data':'Checking…'):on?boxEvery():'Missed reports'),
     sc(!st.bat?'':usb||pct>=25?'ok':pct>=10?'warn':'bad',batIcon(usb?100:pct,bcol),bcol,'Battery',!st.bat?'–':usb?'USB':pct+'%',!st.bat?'–':ch[0].replace(' (no sun now)','')),
     sc('',ICON.wifi,'var(--water)','WiFi',sig(st.rssi),st.rssi?st.rssi+' dBm':'–'),
     sc('',ICON.temp,'var(--water)','Tank temp',st.temp==null?'–':st.temp.toFixed(1)+' °C',st.temp==null?'–':'inside Tank 1')].join('');
-  const secs=(Date.now()-st.at)/1000,nxt=expected()-secs;
-  $('updLine').textContent=!st.at?(st.failed?"Can't load live data right now.":'Loading the latest reading…'):`Updated ${ago(secs).toLowerCase()} · ${online()?(nxt<=30?'next reading any moment':nxt<3600?`next in ${Math.ceil(nxt/60)} min`:`next in ${Math.round(nxt/3600)} h`):'box is overdue'}`;
+  const secs=(Date.now()-st.at)/1000,nxt=expected()-secs;const every=st.loaded&&+st.s.int?` · every ${ivLabel(+st.s.int).replace('Real time','20 s').toLowerCase()}`:'';
+  $('updLine').textContent=!st.at?(st.failed?"Can't load live data right now.":'Loading the latest reading…'):`Updated ${ago(secs).toLowerCase()} · ${online()?(nxt<=30?'next reading any moment':nxt<3600?`next in ${Math.ceil(nxt/60)} min`:`next in ${Math.round(nxt/3600)} h`):'box is overdue'}${every}`;
 }
 $('refresh').addEventListener('click',()=>{$('updLine').textContent='Refreshing…';load()});
 function render(){
@@ -434,14 +442,18 @@ function render(){
   renderHealth();
 }
 
-function fillForm(){cfg.t.forEach((k,i)=>{$('n'+i).value=k.n;$('c'+i).value=k.c;$('a'+i).value=k.a;$('e'+i).value=k.e;$('f'+i).value=k.f});$('ch').value=cfg.ch;$('tch').value=cfg.tch;$('wkey').value=cfg.wkey;$('swap').checked=!!cfg.swap}
+function setupLink(){return location.origin+location.pathname+'#key='+cfg.wkey}
+function fillLink(){const ok=/^[A-Za-z0-9]{16}$/.test(cfg.wkey||'');$('linkBox').hidden=!ok;if(ok)$('setupLink').value=setupLink()}
+$('copyLink').addEventListener('click',async()=>{const i=$('setupLink');i.select();let ok=false;try{await navigator.clipboard.writeText(i.value);ok=true}catch(e){try{ok=document.execCommand('copy')}catch(x){}}
+  $('copyLink').textContent=ok?'Copied':'Select and copy';setTimeout(()=>$('copyLink').textContent='Copy',2500)});
+function fillForm(){cfg.t.forEach((k,i)=>{$('n'+i).value=k.n;$('c'+i).value=k.c;$('a'+i).value=k.a;$('e'+i).value=k.e;$('f'+i).value=k.f});$('ch').value=cfg.ch;$('tch').value=cfg.tch;$('wkey').value=cfg.wkey;fillLink();$('swap').checked=!!cfg.swap}
 $('set').addEventListener('submit',e=>{e.preventDefault();
   const t=[0,1].map(i=>({n:$('n'+i).value.trim()||'Tank '+(i+1),c:+$('c'+i).value||1000,a:+$('a'+i).value||0,e:+$('e'+i).value||128,f:+$('f'+i).value||0}));
   const bad=t.findIndex(k=>k.e<=k.f);
   if(bad>=0){$('saved').style.color='var(--low)';$('saved').textContent=`${t[bad].n}: "empty" must be a bigger distance than "full".`;return}
   const keyChanged=$('wkey').value.trim()!==cfg.wkey;
   cfg=Object.assign(cfg,{t,ch:$('ch').value.trim()||DEF.ch,tch:$('tch').value.trim()||DEF.tch,wkey:$('wkey').value.trim(),swap:$('swap').checked});
-  save();$('saved').style.color='';$('saved').textContent='Saved on this phone.';load();if(keyChanged&&cfg.wkey)queueSend()});
+  save();fillLink();renderTiming();$('saved').style.color='';$('saved').textContent='Saved on this phone.';load();if(keyChanged&&cfg.wkey)queueSend()});
 
 /* ---------- live data ---------- */
 const parseStatus=t=>{const o={};String(t||'').split(';').forEach(p=>{const k=p.indexOf('=');if(k>0)o[p.slice(0,k).trim()]=decodeURIComponent(p.slice(k+1).trim())});return o};
@@ -498,7 +510,11 @@ async function loadTiming(){
 }
 let poll=null;
 function pollMs(){const s=st.s||{};if(st.failed)return 10000;return (cfg.iv<=60||+s.fast>0||+s.next<=60)?15000:60000}
-function restartPoll(){clearTimeout(poll);poll=setTimeout(async()=>{await load();restartPoll()},pollMs())}
+function restartPoll(){clearTimeout(poll);poll=setTimeout(async()=>{await load();await loadTiming();restartPoll()},pollMs())}
+/* one-time setup link: …/#key=XXXXXXXXXXXXXXXX saves the timing key on this phone, then the key leaves the address bar */
+(()=>{const m=location.hash.match(/key=([A-Za-z0-9]{16})/);if(!m)return;
+  cfg.wkey=m[1].toUpperCase();save();st.sent='This phone is set up: it can now change the update timing.';
+  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){location.hash=''}})();
 fillForm();renderTiming();render();load().then(restartPoll);loadTiming();setInterval(render,15000);
 
 
