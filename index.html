@@ -266,7 +266,7 @@ input[type=range]{width:100%;min-height:44px;accent-color:var(--water)}
 const DEF={t:[{n:'Tank 1',c:1000,a:20,e:130,f:20,w:23},{n:'Tank 2',c:1000,a:20,e:130,f:20,w:23}],ch:'3625390',tch:'3625391',wkey:'',iv:600,fast:1,swap:false,pend:0};
 let cfg=JSON.parse(JSON.stringify(DEF));
 try{let s=JSON.parse(localStorage.getItem('tanks-cfg-v7'));if(!s){s=JSON.parse(localStorage.getItem('tanks-cfg-v6'));if(s&&s.t)s.t.forEach(k=>{if(+k.e===115){k.e=130;if(+k.c===865)k.c=1000}})}if(s&&s.t)cfg=Object.assign(cfg,s)}catch(e){}
-const st={lim:[false,false],batHist:[],rise:[0,0],lvl:[0,0],shown:[0,0],vel:[0,0],dist:[null,null],good:[null,null],lpm:[0,0],bat:0,batOld:null,rssi:0,temp:null,s:{},at:0,live:false,loaded:false,err:'',sent:'',demo:false};
+const st={odd:[false,false],lim:[false,false],batHist:[],rise:[0,0],lvl:[0,0],shown:[0,0],vel:[0,0],dist:[null,null],good:[null,null],lpm:[0,0],bat:0,batOld:null,rssi:0,temp:null,s:{},at:0,live:false,loaded:false,err:'',sent:'',demo:false};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -363,6 +363,7 @@ function renderHealth(){
   h.push(row(s.usb==='1'?'ok':pct<10?'bad':pct<25?'warn':'ok','Battery',`${on?'':'At last report: '}${ch[0]} · ${st.bat?st.bat.toFixed(2)+' V':'–'}${s.usb==='1'||!st.bat?'':` · lasts about ${Math.max(1,Math.round(daysLeft(pct)))} days with no sun`}${spark()}<span style="font-size:12px">${st.batHist.length>2?'Battery, last 24 h':''}</span>`,s.usb==='1'?'USB':pct+'%'));
   [0,1].forEach(i=>{const g=st.good[i];const nm=esc(cfg.t[i].n);
     if(st.lim[i]){h.push(row('ok',`${nm} sensor`,'Water is closer than the sensor can measure (under 20 cm): the tank is at the overflow level.','Full'));return}
+    if(st.odd[i]){h.push(row('warn',`${nm} sensor`,'Last reading jumped and was ignored: lid open, or something under the sensor? Showing the last good level.','Checking'));return}
     h.push(row(g==null?'':g>=4?'ok':g>=1?'warn':'bad',`${nm} sensor`,g==null?'–':g>=4?`Clear echo (${g} of 7 pings)`:g>=1?`Weak echo (${g} of 7). Splash or drop on the sensor?`:'No echo right now. Showing the last good level.',g==null?'–':g>=4?'OK':g>=1?'Weak':'No echo'))});
   h.push(row(st.temp==null?'warn':'ok','Temperature probe',st.temp==null?'Not read this time. Distances use 25 °C.':'Air inside Tank 1, used to correct the sound speed',st.temp==null?'–':st.temp.toFixed(1)+' °C'));
   h.push(row('ok','Update timing',`Box is using ${dur(+s.int||cfg.iv)}${s.fast&&+s.fast>0?' · fast mode (filling)':''}${+s.int&&+s.int!==cfg.iv?' · your new choice applies at its next wake-up':''}`,ivLabel(+s.int||cfg.iv)));
@@ -377,6 +378,8 @@ function renderHealth(){
     why.push('Several cloudy days in a row emptied the battery.');
     why.push('WiFi password changed: press RST on the box to open the setup hotspot.');
   }else{
+    if(st.restarts>=3)why.push(`The box restarted ${st.restarts} times in the last hour. Check for a loose wire, a loose battery or the switch being moved (a lid lifted with a tight sensor cable can jerk it).`);
+    [0,1].forEach(i=>{if(st.odd[i])why.push(`${esc(cfg.t[i].n)}: the last reading jumped (lid open?). It is ignored until the next reading agrees.`)});
     [0,1].forEach(i=>{if(st.good[i]===0&&!st.lim[i])why.push(`${esc(cfg.t[i].n)}: no echo. Check the probe plug in the box, or water drops on the sensor face.`)});
     if(st.bat&&st.bat<3.45&&st.s.usb!=='1')why.push('Battery is low: check that the panel gets direct sun.');
   }
@@ -442,6 +445,16 @@ $('set').addEventListener('submit',e=>{e.preventDefault();
 
 /* ---------- live data ---------- */
 const parseStatus=t=>{const o={};String(t||'').split(';').forEach(p=>{const k=p.indexOf('=');if(k>0)o[p.slice(0,k).trim()]=decodeURIComponent(p.slice(k+1).trim())});return o};
+/* Lid lifted, hand or bucket under the sensor, splash: the sensor then sees something that is not the water.
+   Water can only rise or fall a few cm a minute, so a sudden jump is ignored unless the next reading confirms it. */
+function cleanSeries(f,fld,k){const c=f.map(()=>NaN);let lg=null,lt=0,cand=null;
+  for(let j=0;j<f.length;j++){const v=parseFloat(f[j][fld]),tm=Date.parse(f[j].created_at);
+    if(isNaN(v)||v<k.f-8||v>k.e+8)continue;
+    if(lg==null){c[j]=v;lg=v;lt=tm;continue}
+    if(Math.abs(v-lg)<=5+2.5*(tm-lt)/6e4){c[j]=v;lg=v;lt=tm;cand=null;continue}
+    if(cand&&Math.abs(v-cand.v)<=3+2.5*(tm-cand.t)/6e4){c[cand.j]=cand.v;c[j]=v;lg=v;lt=tm;cand=null;continue}
+    cand={v,t:tm,j}}
+  return c}
 async function load(){
   try{
     const r=await tsFetch(`https://api.thingspeak.com/channels/${encodeURIComponent(cfg.ch)}/feeds.json?results=200&status=true`);
@@ -450,18 +463,20 @@ async function load(){
     st.s=parseStatus(last.status);
     const fld=i=>((i===0)!==!!cfg.swap)?'field1':'field2', key=i=>((i===0)!==!!cfg.swap)?'L':'R';
     [0,1].forEach(i=>{
-      const k=cfg.t[i];let dv=null;
-      for(let j=f.length-1;j>=0;j--){const v=parseFloat(f[j][fld(i)]);if(!isNaN(v)){dv=v;break}}
+      const k=cfg.t[i];let dv=null;const cs=cleanSeries(f,fld(i),k);
+      for(let j=f.length-1;j>=0;j--){const v=cs[j];if(!isNaN(v)){dv=v;break}}
+      const rawLast=parseFloat(last[fld(i)]);st.odd[i]=!isNaN(rawLast)&&isNaN(cs.at(-1));
       st.dist[i]=dv;st.good[i]=st.s[key(i)]!=null?+st.s[key(i)]:null;
       let p=dv==null?0:clamp((k.e-dv)/(k.e-k.f)*100,0,100);
       /* water closer than the sensor's 20 cm minimum: no echo while the last good level was high = full */
-      st.lim[i]=isNaN(parseFloat(last[fld(i)]))&&p>=90;if(st.lim[i])p=100;
+      st.lim[i]=isNaN(rawLast)&&p>=95;if(st.lim[i])p=100;
       /* filling speed: compare with a reading 4-40 min older */
       st.lpm[i]=0;
-      if(dv!=null)for(let j=f.length-2;j>=0;j--){const tt=(now-Date.parse(f[j].created_at))/6e4;if(tt<4)continue;if(tt>40)break;const ov=parseFloat(f[j][fld(i)]);if(isNaN(ov))continue;
+      if(dv!=null)for(let j=f.length-2;j>=0;j--){const tt=(now-Date.parse(f[j].created_at))/6e4;if(tt<4)continue;if(tt>40)break;const ov=cs[j];if(isNaN(ov))continue;
         const op=clamp((k.e-ov)/(k.e-k.f)*100,0,100);const lpm=(p-op)/100*k.c/tt;if(Date.now()-now<30*60e3)st.lpm[i]=lpm>0.3?lpm:0;break}
       if(st.lim[i])st.lpm[i]=0;
       if(p>st.lvl[i]+.5&&!st.lim[i])st.rise[i]=Date.now();st.lvl[i]=p});
+    st.restarts=f.filter(x=>now-Date.parse(x.created_at)<36e5&&parseStatus(x.status).wake==='1').length;
     st.bat=parseFloat(last.field3)||0;st.rssi=parseFloat(last.field4)||0;
     const tv=parseFloat(last.field5);st.temp=isNaN(tv)?null:tv;
     st.batOld=null;st.batHist=f.filter(x=>(now-Date.parse(x.created_at))<864e5&&parseFloat(x.field3)>2.5&&parseFloat(x.field3)<4.4).map(x=>[Date.parse(x.created_at),parseFloat(x.field3)]);
