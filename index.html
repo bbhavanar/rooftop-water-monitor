@@ -263,7 +263,7 @@ input[type=range]{width:100%;min-height:44px;accent-color:var(--water)}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
-const DEF={t:[{n:'Tank 1',c:1000,a:20,e:130,f:20,w:23},{n:'Tank 2',c:1000,a:20,e:130,f:20,w:23}],ch:'3625390',tch:'3625391',wkey:'',iv:600,fast:1,swap:false};
+const DEF={t:[{n:'Tank 1',c:1000,a:20,e:130,f:20,w:23},{n:'Tank 2',c:1000,a:20,e:130,f:20,w:23}],ch:'3625390',tch:'3625391',wkey:'',iv:600,fast:1,swap:false,pend:0};
 let cfg=JSON.parse(JSON.stringify(DEF));
 try{let s=JSON.parse(localStorage.getItem('tanks-cfg-v7'));if(!s){s=JSON.parse(localStorage.getItem('tanks-cfg-v6'));if(s&&s.t)s.t.forEach(k=>{if(+k.e===115){k.e=130;if(+k.c===865)k.c=1000}})}if(s&&s.t)cfg=Object.assign(cfg,s)}catch(e){}
 const st={lim:[false,false],batHist:[],rise:[0,0],lvl:[0,0],shown:[0,0],vel:[0,0],dist:[null,null],good:[null,null],lpm:[0,0],bat:0,batOld:null,rssi:0,temp:null,s:{},at:0,live:false,loaded:false,err:'',sent:'',demo:false};
@@ -296,16 +296,27 @@ function renderTiming(){
   $('perDay').textContent=fmt(Math.round(86400/cfg.iv));
   $('life').textContent=life(cfg.iv);
   const w=$('iWarn');w.className='warn'+(cfg.iv<=60?' hot':'');
-  w.textContent=(cfg.iv<=20?'Real time sends every 20 seconds and uses the most power. Good for watching a fill, not all day. ':cfg.iv<=60?'Every minute uses a lot of power. Good while filling, not all day. ':'The solar panel recharges the battery every sunny day, so this setting can run for years. ')+(st.sent||'');
+  w.textContent=(cfg.iv<=20?'Real time sends every 20 seconds and uses the most power. Good for watching a fill, not all day. ':cfg.iv<=60?'Every minute uses a lot of power. Good while filling, not all day. ':'The solar panel recharges the battery every sunny day, so this setting can run for years. ')+[st.sent,boxNow()].filter(Boolean).join(' ');
 }
+/* every ThingSpeak call: never from the phone's cache, give up after 12 s */
+async function tsFetch(u){const c=new AbortController(),to=setTimeout(()=>c.abort(),12000);
+  try{const r=await fetch(u,{cache:'no-store',signal:c.signal});if(!r.ok)throw new Error('HTTP '+r.status);return r}finally{clearTimeout(to)}}
+function boxNow(){const b=+st.s.int;if(!st.loaded||!b)return '';
+  return b===cfg.iv?`Rooftop box is using ${ivLabel(b)} ✓`:`Rooftop box is using ${ivLabel(b)} now, it switches to ${ivLabel(cfg.iv)} at its next wake-up.`}
+/* the update answer is the new entry number: it must be the newest entry of the timing channel */
+async function landed(id){for(const w of [1500,4000]){await new Promise(r=>setTimeout(r,w));
+  try{const e=((await (await tsFetch(`https://api.thingspeak.com/channels/${encodeURIComponent(cfg.tch)}/feeds.json?results=1`)).json()).feeds||[]).at(-1);
+    if(e&&+e.entry_id===id&&+e.field1===cfg.iv)return true}catch(x){return true}}return false}
 let sendTimer=null,retry=null;
-function queueSend(){st.sent='Sending…';renderTiming();clearTimeout(sendTimer);sendTimer=setTimeout(sendTiming,1200)}
+function queueSend(){cfg.pend=1;save();st.sent='Sending…';renderTiming();clearTimeout(sendTimer);sendTimer=setTimeout(sendTiming,1200)}
 async function sendTiming(again){
   clearTimeout(retry);sendTimer=null;
   if(!cfg.wkey){st.sent='Saved on this phone only. Add the timing channel Write key in Settings to send it to the rooftop box.';renderTiming();return}
-  try{const r=await fetch(`https://api.thingspeak.com/update?api_key=${encodeURIComponent(cfg.wkey)}&field1=${cfg.iv}&field2=${cfg.fast?1:0}`);
+  try{const r=await tsFetch(`https://api.thingspeak.com/update?api_key=${encodeURIComponent(cfg.wkey)}&field1=${cfg.iv}&field2=${cfg.fast?1:0}`);
     const n=(await r.text()).trim();
     if(n==='0'){if(!again){st.sent='ThingSpeak is busy (one change per 15 s). Trying again in 16 s…';renderTiming();retry=setTimeout(()=>sendTiming(true),16000);return}throw 0}
+    cfg.pend=0;save();
+    if(!(await landed(+n))){st.sent=`That Write key belongs to another channel, so the box did not get it. In Settings, paste the Write API Key of "Tank Monitor Timing" (Channel ID ${cfg.tch}).`;renderTiming();return}
     st.sent=`Sent. The rooftop box switches to ${ivLabel(cfg.iv)}${cfg.fast?' (fast while filling)':''} at its next wake-up.`}
   catch(e){st.sent="Couldn't send to the rooftop box. Check the Write key in Settings and your internet."}
   renderTiming();
@@ -325,7 +336,7 @@ function gauge(i,p){
 
 /* ---------- health ---------- */
 const expected=()=>Math.max(60,+st.s.next||+st.s.int||cfg.iv);
-const online=()=>st.live&&(Date.now()-st.at)/1000<=Math.max(expected()*2.5,300);
+const online=()=>st.loaded&&(Date.now()-st.at)/1000<=Math.max(expected()*2.5,300);
 /* 18650 Li-ion: voltage to charge, from a typical resting discharge curve */
 const BC=[[3.30,0],[3.45,5],[3.55,10],[3.65,20],[3.70,30],[3.75,40],[3.80,50],[3.85,60],[3.92,70],[4.00,80],[4.10,90],[4.20,100]];
 const batPct=v=>{if(v<=BC[0][0])return 0;for(let k=1;k<BC.length;k++){const [v1,p1]=BC[k],[v0,p0]=BC[k-1];if(v<=v1)return Math.round(p0+(v-v0)/(v1-v0)*(p1-p0))}return 100};
@@ -406,7 +417,7 @@ function render(){
   $('tot').textContent=st.loaded?`${fmt(Math.round(have))} of ${fmt(cap)} L`:'–';$('totBar').style.width=(st.loaded?have/cap*100:0)+'%';
   const low=[0,1].filter(isLow).map(i=>`${t[i].n} is low (${Math.round(st.lvl[i])}%)`);
   const dang=[0,1].filter(isDanger).map(i=>t[i].n),warn=[0,1].filter(isWarn).map(i=>t[i].n);
-  const off=st.live&&!online();
+  const off=st.loaded&&!online();
   $('dot').className='dot'+(low.length||dang.length||warn.length||off||(st.failed&&!st.loaded)?' low':'');
   $('lead').textContent=!st.loaded?(st.failed?"Can't reach ThingSpeak · retrying":'Loading…'):off?'Rooftop box offline · showing last levels':dang.length?'Overflow level · stop the motor':warn.length?'Almost full · stop the motor soon':low.length?low.join(' · '):[0,1].some(filling)?'Filling now':'Both tanks OK';
   const a=$('alert');
@@ -433,8 +444,8 @@ $('set').addEventListener('submit',e=>{e.preventDefault();
 const parseStatus=t=>{const o={};String(t||'').split(';').forEach(p=>{const k=p.indexOf('=');if(k>0)o[p.slice(0,k).trim()]=decodeURIComponent(p.slice(k+1).trim())});return o};
 async function load(){
   try{
-    const r=await fetch(`https://api.thingspeak.com/channels/${encodeURIComponent(cfg.ch)}/feeds.json?results=200&status=true`);
-    const d=await r.json();const f=(d&&d.feeds)||[];if(!f.length)throw 0;
+    const r=await tsFetch(`https://api.thingspeak.com/channels/${encodeURIComponent(cfg.ch)}/feeds.json?results=200&status=true`);
+    const d=await r.json();const f=((d&&d.feeds)||[]).filter(x=>{const b=parseFloat(x.field3);return b>2&&b<5});if(!f.length)throw 0;
     const last=f.at(-1),now=Date.parse(last.created_at);
     st.s=parseStatus(last.status);
     const fld=i=>((i===0)!==!!cfg.swap)?'field1':'field2', key=i=>((i===0)!==!!cfg.swap)?'L':'R';
@@ -455,23 +466,25 @@ async function load(){
     const tv=parseFloat(last.field5);st.temp=isNaN(tv)?null:tv;
     st.batOld=null;st.batHist=f.filter(x=>(now-Date.parse(x.created_at))<864e5&&parseFloat(x.field3)>2.5&&parseFloat(x.field3)<4.4).map(x=>[Date.parse(x.created_at),parseFloat(x.field3)]);
     for(let j=f.length-2;j>=0;j--){const tt=(now-Date.parse(f[j].created_at))/6e4;const v=parseFloat(f[j].field3);if(tt>=45&&!isNaN(v)&&v<4.4){st.batOld=v;break}}
-    if(!st.live)st.shown=st.lvl.slice();
+    if(!st.loaded)st.shown=st.lvl.slice();
     st.at=now;st.live=true;st.loaded=true;st.failed=false;st.err='';
   }catch(e){
     st.live=false;st.failed=true;
     st.err="Can't load live data. Check your internet. If you opened this file inside a chat or file app, open it from its web link instead.";
   }
-  render();
+  render();renderTiming();
 }
 async function loadTiming(){
-  try{const d=await (await fetch(`https://api.thingspeak.com/channels/${encodeURIComponent(cfg.tch)}/feeds/last.json`)).json();
-    const iv=parseInt(d.field1),fa=parseInt(d.field2);
-    if(iv>=20&&!sendTimer){cfg.iv=iv;if(!isNaN(fa))cfg.fast=fa?1:0;save();renderTiming();render()}}catch(e){}
+  if(cfg.pend&&cfg.wkey){queueSend();return}   /* the last change on this phone never got through: send it again */
+  try{const d=await (await tsFetch(`https://api.thingspeak.com/channels/${encodeURIComponent(cfg.tch)}/feeds.json?results=1`)).json();
+    const e=((d&&d.feeds)||[]).at(-1);if(!e)return;
+    const iv=parseInt(e.field1),fa=parseInt(e.field2);
+    if(iv>=20&&!sendTimer&&!cfg.pend){cfg.iv=iv;if(!isNaN(fa))cfg.fast=fa?1:0;save();renderTiming();render()}}catch(e){}
 }
 let poll=null;
-function pollMs(){const s=st.s||{};return (cfg.iv<=60||+s.fast>0||+s.next<=60)?15000:60000}
+function pollMs(){const s=st.s||{};if(st.failed)return 10000;return (cfg.iv<=60||+s.fast>0||+s.next<=60)?15000:60000}
 function restartPoll(){clearTimeout(poll);poll=setTimeout(async()=>{await load();restartPoll()},pollMs())}
-fillForm();renderTiming();render();load();loadTiming();restartPoll();setInterval(render,15000);
+fillForm();renderTiming();render();load().then(restartPoll);loadTiming();setInterval(render,15000);
 
 
 /* ---------- 3D scene: built from the rooftop photos (units are metres) ---------- */
