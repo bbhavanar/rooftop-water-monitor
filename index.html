@@ -165,8 +165,8 @@ button,input{font:inherit}
 <section class="wrap">
   <div class="box">
     <h2>How often to update</h2>
-    <p class="sub">Pick how often the rooftop box measures the tanks. Faster uses more battery. One setting for the box: a change from any set-up phone shows on every phone.</p>
-    <p class="note" id="viewOnly" hidden>View only on this phone. To change the timing here, open your setup link once on this phone.</p>
+    <p class="sub">Pick how often the rooftop box measures the tanks. Faster uses more battery. One setting for the box: a change from any phone shows on every phone.</p>
+    <p class="note" id="viewOnly" hidden>Changing the timing asks for the 4-digit family password.</p>
     <div class="seg" id="seg" role="group" aria-label="Update interval"></div>
     <div class="sw"><div><b>Fast while filling</b><small>Every 30 seconds while a tank is filling, then back to normal.</small></div>
       <button type="button" class="tog" id="fastTog" role="switch" aria-checked="true" aria-label="Fast while filling"></button></div>
@@ -222,6 +222,19 @@ input:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid
 input[type=range]{width:100%;min-height:44px;accent-color:var(--water)}
 .btn{min-height:48px;border:0;border-radius:14px;background:var(--water);color:#fff;font-weight:600;font-size:16px;padding:0 24px;cursor:pointer;justify-self:start}
 @media(max-width:620px){.btn{justify-self:stretch}}
+.pinbg{position:fixed;inset:0;z-index:50;background:rgba(5,15,25,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+.pinbg[hidden]{display:none}
+.pin{position:relative;width:min(340px,100%);background:var(--card);color:var(--ink);border-radius:22px;box-shadow:0 20px 60px rgba(0,0,0,.35);padding:22px 20px 18px;display:grid;gap:12px}
+.pin h3{margin:0;font-size:18px;padding-right:36px}
+.pin p{margin:0;color:var(--mute);font-size:14px}
+.pin .x{position:absolute;top:10px;right:10px;width:40px;height:40px;border-radius:999px;border:0;background:var(--bg);color:var(--ink);font-size:22px;line-height:1;cursor:pointer}
+.pin input{width:100%;box-sizing:border-box;height:56px;border-radius:14px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font-size:28px;letter-spacing:12px;text-align:center;font-weight:700}
+.pin input:focus{outline:none;border-color:var(--water)}
+.pin .err{color:var(--low);font-weight:600;min-height:20px}
+.pin .acts{display:flex;gap:10px}.pin .acts button{flex:1;justify-self:stretch}
+.pin .ghost{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+.pin.bad{animation:shake .3s}
 .note{font-size:13px;color:var(--mute);margin:0}
 .saved{font-size:14px;color:var(--ok);font-weight:600;min-height:20px;margin:0}
 </style>
@@ -261,6 +274,9 @@ input[type=range]{width:100%;min-height:44px;accent-color:var(--water)}
       <p class="note">Only needed to change the update timing from this phone. It stays on this phone and is never part of the page.</p>
       <div id="linkBox" hidden><p class="note">Setup link for family phones: open it once on a phone and that phone can change the timing too. Keep it private, it contains the key.</p>
         <div class="linkrow"><input type="text" id="setupLink" readonly aria-label="Setup link"><button class="btn" type="button" id="copyLink">Copy</button></div></div>
+      <div id="lockBox" hidden><p class="note">Family password: type a 4-digit password and tap Make. Send the lock code it gives (not the password) to whoever updates the website. The key is locked inside it.</p>
+        <div class="linkrow"><input type="password" id="newPin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-label="New 4-digit password" placeholder="4 digits"><button class="btn" type="button" id="makeLock">Make</button></div>
+        <div class="linkrow"><input type="text" id="lockOut" readonly aria-label="Lock code"><button class="btn" type="button" id="copyLock">Copy</button></div></div>
       </div>
       <button class="btn" type="submit">Save settings</button>
       <p class="saved" id="saved" aria-live="polite"></p>
@@ -269,6 +285,16 @@ input[type=range]{width:100%;min-height:44px;accent-color:var(--water)}
 </section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<div class="pinbg" id="pinBg" hidden>
+  <div class="pin" id="pinBox" role="dialog" aria-modal="true" aria-labelledby="pinT">
+    <button type="button" class="x" id="pinX" aria-label="Close">×</button>
+    <h3 id="pinT">Family password</h3>
+    <p id="pinWhat">Enter the 4-digit password to change the update timing.</p>
+    <input id="pinIn" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-label="4-digit password">
+    <div class="err" id="pinErr" aria-live="assertive"></div>
+    <div class="acts"><button type="button" class="btn ghost" id="pinNo">Close</button><button type="button" class="btn" id="pinOk">Update</button></div>
+  </div>
+</div>
 <script>
 {
 const DEF={t:[{n:'Tank 1',c:1000,a:20,e:130,f:20,w:23},{n:'Tank 2',c:1000,a:20,e:130,f:20,w:23}],ch:'3625390',tch:'3625391',wkey:'',iv:600,fast:1,swap:false,pend:0};
@@ -301,7 +327,7 @@ function life(s){
 function renderTiming(){
   $('seg').innerHTML=IV.map(([s,l])=>`<button type="button" data-s="${s}" aria-pressed="${s===cfg.iv}">${l}</button>`).join('');
   $('fastTog').setAttribute('aria-checked',cfg.fast?'true':'false');
-  const ro=!cfg.wkey;$('viewOnly').hidden=!ro;$('fastTog').disabled=ro;$('seg').querySelectorAll('button').forEach(b=>b.disabled=ro);
+  const ro=!cfg.wkey&&!LOCK;$('viewOnly').hidden=!!cfg.wkey||!LOCK;$('fastTog').disabled=ro;$('seg').querySelectorAll('button').forEach(b=>b.disabled=ro);
   $('perDay').textContent=fmt(Math.round(86400/cfg.iv));
   $('life').textContent=life(cfg.iv);
   const w=$('iWarn');w.className='warn'+(cfg.iv<=60?' hot':'');
@@ -316,22 +342,39 @@ function boxNow(){const b=+st.s.int;if(!st.loaded||!b)return '';
 async function landed(id){for(const w of [1500,4000]){await new Promise(r=>setTimeout(r,w));
   try{const e=((await (await tsFetch(`https://api.thingspeak.com/channels/${encodeURIComponent(cfg.tch)}/feeds.json?results=1`)).json()).feeds||[]).at(-1);
     if(e&&+e.entry_id===id&&+e.field1===cfg.iv)return true}catch(x){return true}}return false}
+/* Family password: the timing key is stored only encrypted (AES-GCM, key from the 4-digit password with PBKDF2).
+   Wrong password = it cannot be decrypted. */
+const LOCK=null;
+const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))),unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function pinKey(pin,salt,n){const m=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:n,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function makeLock(pin,key){const s=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12)),n=300000;
+  const c=await crypto.subtle.encrypt({name:'AES-GCM',iv},await pinKey(pin,s,n),new TextEncoder().encode(key));
+  return JSON.stringify({s:b64(s),i:b64(iv),c:b64(c),n})}
+async function openLock(pin){try{const L=LOCK;const p=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(L.i)},await pinKey(pin,unb64(L.s),L.n),unb64(L.c));
+  const k=new TextDecoder().decode(p);return /^[A-Za-z0-9]{16}$/.test(k)?k:null}catch(e){return null}}
+let tempKey='';
+const useKey=()=>cfg.wkey||tempKey;
 let sendTimer=null,retry=null;
 function queueSend(){cfg.pend=1;save();st.sent='Sending…';renderTiming();clearTimeout(sendTimer);sendTimer=setTimeout(sendTiming,1200)}
 async function sendTiming(again){
   clearTimeout(retry);sendTimer=null;
-  if(!cfg.wkey){st.sent='Saved on this phone only. Add the timing channel Write key in Settings to send it to the rooftop box.';renderTiming();return}
-  try{const r=await tsFetch(`https://api.thingspeak.com/update?api_key=${encodeURIComponent(cfg.wkey)}&field1=${cfg.iv}&field2=${cfg.fast?1:0}`);
+  if(!useKey()){st.sent='Not sent: the family password is needed.';cfg.pend=0;save();renderTiming();return}
+  try{const r=await tsFetch(`https://api.thingspeak.com/update?api_key=${encodeURIComponent(useKey())}&field1=${cfg.iv}&field2=${cfg.fast?1:0}`);
     const n=(await r.text()).trim();
     if(n==='0'){if(!again){st.sent='ThingSpeak is busy (one change per 15 s). Trying again in 16 s…';renderTiming();retry=setTimeout(()=>sendTiming(true),16000);return}throw 0}
+    if(!cfg.wkey)tempKey='';
     cfg.pend=0;save();
     if(!(await landed(+n))){st.sent=`That Write key belongs to another channel, so the box did not get it. In Settings, paste the Write API Key of "Tank Monitor Timing" (Channel ID ${cfg.tch}).`;renderTiming();return}
     st.sent=`Sent. The rooftop box switches to ${ivLabel(cfg.iv)}${cfg.fast?' (fast while filling)':''} at its next wake-up.`}
-  catch(e){st.sent="Couldn't send to the rooftop box. Check the Write key in Settings and your internet."}
+  catch(e){if(!cfg.wkey){tempKey='';cfg.pend=0;save()}st.sent="Couldn't send to the rooftop box. Check your internet and try again."}
   renderTiming();
 }
-$('seg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled||!cfg.wkey)return;cfg.iv=+b.dataset.s;save();queueSend();render();restartPoll()});
-$('fastTog').addEventListener('click',()=>{if(!cfg.wkey)return;cfg.fast=cfg.fast?0:1;save();queueSend()});
+function applyIv(s){cfg.iv=s;save();queueSend();render();restartPoll()}
+$('seg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const s=+b.dataset.s;
+  if(cfg.wkey)return applyIv(s);askPin(`Change the update timing to ${ivLabel(s)}?`,()=>applyIv(s))});
+function toggleFast(){cfg.fast=cfg.fast?0:1;save();queueSend()}
+$('fastTog').addEventListener('click',()=>{if(cfg.wkey)return toggleFast();if(LOCK)askPin(`Turn "Fast while filling" ${cfg.fast?'off':'on'}?`,toggleFast)});
 
 function gauge(i,p){
   const y=8+(100-p)*1.0;
@@ -445,7 +488,7 @@ function render(){
 }
 
 function setupLink(){return location.origin+location.pathname+'#key='+cfg.wkey}
-function fillLink(){$('ownerKey').hidden=!cfg.wkey;const ok=/^[A-Za-z0-9]{16}$/.test(cfg.wkey||'');$('linkBox').hidden=!ok;if(ok)$('setupLink').value=setupLink()}
+function fillLink(){$('ownerKey').hidden=!cfg.wkey;$('lockBox').hidden=!/^[A-Za-z0-9]{16}$/.test(cfg.wkey||'');const ok=/^[A-Za-z0-9]{16}$/.test(cfg.wkey||'');$('linkBox').hidden=!ok;if(ok)$('setupLink').value=setupLink()}
 $('copyLink').addEventListener('click',async()=>{const i=$('setupLink');i.select();let ok=false;try{await navigator.clipboard.writeText(i.value);ok=true}catch(e){try{ok=document.execCommand('copy')}catch(x){}}
   $('copyLink').textContent=ok?'Copied':'Select and copy';setTimeout(()=>$('copyLink').textContent='Copy',2500)});
 function fillForm(){cfg.t.forEach((k,i)=>{$('n'+i).value=k.n;$('c'+i).value=k.c;$('a'+i).value=k.a;$('e'+i).value=k.e;$('f'+i).value=k.f});$('ch').value=cfg.ch;$('tch').value=cfg.tch;$('wkey').value=cfg.wkey;fillLink();$('swap').checked=!!cfg.swap}
@@ -508,11 +551,33 @@ async function loadTiming(){
   try{const d=await (await tsFetch(`https://api.thingspeak.com/channels/${encodeURIComponent(cfg.tch)}/feeds.json?results=1`)).json();
     const e=((d&&d.feeds)||[]).at(-1);if(!e)return;
     const iv=parseInt(e.field1),fa=parseInt(e.field2);
-    if(iv>=20&&!sendTimer&&!cfg.pend){cfg.iv=iv;if(!isNaN(fa))cfg.fast=fa?1:0;save();renderTiming();render()}}catch(e){}
+    if(iv>=20&&!sendTimer&&!(cfg.pend&&cfg.wkey)&&!tempKey){cfg.iv=iv;if(!isNaN(fa))cfg.fast=fa?1:0;save();renderTiming();render()}}catch(e){}
 }
 let poll=null;
 function pollMs(){const s=st.s||{};if(st.failed)return 10000;return (cfg.iv<=60||+s.fast>0||+s.next<=60)?15000:60000}
 function restartPoll(){clearTimeout(poll);poll=setTimeout(async()=>{await load();await loadTiming();restartPoll()},pollMs())}
+/* ---------- password popup ---------- */
+let pinDo=null,pinTries=0,pinWait=0,pinFrom=null;
+function askPin(what,fn){pinDo=fn;pinFrom=document.activeElement;$('pinWhat').textContent=what+' Enter the 4-digit family password.';
+  $('pinIn').value='';$('pinErr').textContent='';$('pinBg').hidden=false;document.body.style.overflow='hidden';setTimeout(()=>$('pinIn').focus(),50)}
+function closePin(){$('pinBg').hidden=true;document.body.style.overflow='';pinDo=null;try{pinFrom&&pinFrom.focus()}catch(e){}}
+async function tryPin(){const v=$('pinIn').value.trim(),e=$('pinErr');
+  if(Date.now()<pinWait){e.textContent=`Too many tries. Wait ${Math.ceil((pinWait-Date.now())/1000)} s.`;return}
+  if(!/^\d{4}$/.test(v)){e.textContent='Enter 4 digits.';return}
+  $('pinOk').disabled=true;e.textContent='Checking…';const k=await openLock(v);$('pinOk').disabled=false;
+  if(!k){pinTries++;if(pinTries>=5){pinWait=Date.now()+30000;pinTries=0}e.textContent='Wrong password.';$('pinIn').value='';
+    const b=$('pinBox');b.classList.remove('bad');void b.offsetWidth;b.classList.add('bad');$('pinIn').focus();return}
+  pinTries=0;tempKey=k;const fn=pinDo;closePin();fn&&fn()}
+$('pinOk').addEventListener('click',tryPin);$('pinX').addEventListener('click',closePin);$('pinNo').addEventListener('click',closePin);
+$('pinBg').addEventListener('click',e=>{if(e.target===$('pinBg'))closePin()});
+$('pinIn').addEventListener('keydown',e=>{if(e.key==='Enter')tryPin()});
+$('pinIn').addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,4)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('pinBg').hidden)closePin()});
+/* owner: make the lock code from the key on this phone */
+$('makeLock').addEventListener('click',async()=>{const p=$('newPin').value.trim();if(!/^\d{4}$/.test(p)){$('lockOut').value='Enter 4 digits first';return}
+  $('lockOut').value='Making…';$('lockOut').value=await makeLock(p,cfg.wkey);$('newPin').value=''});
+$('copyLock').addEventListener('click',async()=>{const i=$('lockOut');i.select();let ok=false;try{await navigator.clipboard.writeText(i.value);ok=true}catch(e){try{ok=document.execCommand('copy')}catch(x){}}
+  $('copyLock').textContent=ok?'Copied':'Select and copy';setTimeout(()=>$('copyLock').textContent='Copy',2500)});
 /* one-time setup link: …/#key=XXXXXXXXXXXXXXXX saves the timing key on this phone, then the key leaves the address bar */
 (()=>{const m=location.hash.match(/key=([A-Za-z0-9]{16})/);if(!m)return;
   cfg.wkey=m[1].toUpperCase();save();st.sent='This phone is set up: it can now change the update timing.';
