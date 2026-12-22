@@ -256,10 +256,12 @@ input[type=range]{width:100%;min-height:44px;accent-color:var(--water)}
         <label>Readings channel ID<input type="text" id="ch" inputmode="numeric"></label>
         <label>Timing channel ID<input type="text" id="tch" inputmode="numeric"></label>
       </div>
+      <div id="ownerKey" hidden>
       <label>Write API key of the timing channel<input type="password" id="wkey" autocomplete="off"></label>
       <p class="note">Only needed to change the update timing from this phone. It stays on this phone and is never part of the page.</p>
       <div id="linkBox" hidden><p class="note">Setup link for family phones: open it once on a phone and that phone can change the timing too. Keep it private, it contains the key.</p>
         <div class="linkrow"><input type="text" id="setupLink" readonly aria-label="Setup link"><button class="btn" type="button" id="copyLink">Copy</button></div></div>
+      </div>
       <button class="btn" type="submit">Save settings</button>
       <p class="saved" id="saved" aria-live="polite"></p>
     </form>
@@ -443,7 +445,7 @@ function render(){
 }
 
 function setupLink(){return location.origin+location.pathname+'#key='+cfg.wkey}
-function fillLink(){const ok=/^[A-Za-z0-9]{16}$/.test(cfg.wkey||'');$('linkBox').hidden=!ok;if(ok)$('setupLink').value=setupLink()}
+function fillLink(){$('ownerKey').hidden=!cfg.wkey;const ok=/^[A-Za-z0-9]{16}$/.test(cfg.wkey||'');$('linkBox').hidden=!ok;if(ok)$('setupLink').value=setupLink()}
 $('copyLink').addEventListener('click',async()=>{const i=$('setupLink');i.select();let ok=false;try{await navigator.clipboard.writeText(i.value);ok=true}catch(e){try{ok=document.execCommand('copy')}catch(x){}}
   $('copyLink').textContent=ok?'Copied':'Select and copy';setTimeout(()=>$('copyLink').textContent='Copy',2500)});
 function fillForm(){cfg.t.forEach((k,i)=>{$('n'+i).value=k.n;$('c'+i).value=k.c;$('a'+i).value=k.a;$('e'+i).value=k.e;$('f'+i).value=k.f});$('ch').value=cfg.ch;$('tch').value=cfg.tch;$('wkey').value=cfg.wkey;fillLink();$('swap').checked=!!cfg.swap}
