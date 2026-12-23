@@ -1,5 +1,5 @@
 // =====================================================================
-//  ROOFTOP TANK MONITOR  -  firmware v1.3
+//  ROOFTOP TANK MONITOR  -  firmware v1.4
 //  ESP32-C3 SuperMini, 2x AJ-SR04M, DS18B20, 18650 + TP4056 + solar
 //
 //  NO passwords in this file. On first start (or when you press BOOT within
@@ -36,6 +36,10 @@
 //   - waits for the connection to settle and re-joins if it dropped
 //   - status also reports up= (upload tries) and txu= (power that sent it)
 //
+//  New in v1.4: the clock is corrected on every connection from the time the
+//  server sends back (the chip's sleep clock drifts a few minutes a day), so
+//  readings saved while WiFi was down get the right times.
+//
 //  Blue LED after each send:  3 slow = OK | 10 fast = WiFi failed |
 //                             5 = ThingSpeak failed | 2 long = setup hotspot open
 // =====================================================================
@@ -48,6 +52,7 @@
 #include <OneWire.h>
 #include <DallasTemperature.h>
 #include <time.h>
+#include <sys/time.h>
 #include <vector>
 #include "driver/gpio.h"
 #include "esp_sleep.h"
@@ -57,7 +62,7 @@
 #include "esp_attr.h"
 #include "esp_arduino_version.h"
 
-#define FW_VERSION "1.3"
+#define FW_VERSION "1.4"
 
 // ---- Fixed project settings ----
 const char* DATA_CHANNEL_ID   = "3625390";   // Tank Monitor
@@ -96,6 +101,7 @@ struct Keep {
   uint32_t lastInterval;
   float    lastL, lastR;
   uint8_t  wifiFails, fastLeft, goodTx, retried, retryQ, portalJustRan, qn, lastUpFail, upTx;
+  uint32_t syncT;                          // clock time right after the last correction
   Rec      q[QMAX];
 };
 RTC_NOINIT_ATTR Keep K;
@@ -137,6 +143,42 @@ const char* resetName(esp_reset_reason_t r) {
 }
 
 bool timeValid() { return time(nullptr) > 1700000000; }
+
+// Parse an HTTP Date header like "Wed, 23 Dec 2026 09:14:00 GMT" into Unix time (0 if not valid)
+static uint32_t parseHttpDate(const char* s) {
+  int d, y, h, mi, se; char mon[4] = {0};
+  if (!s || sscanf(s, "%*3s, %d %3s %d %d:%d:%d", &d, mon, &y, &h, &mi, &se) != 6) return 0;
+  const char* names = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  const char* p = strstr(names, mon);
+  if (!p || (p - names) % 3) return 0;
+  int m = (int)(p - names) / 3 + 1;
+  if (y < 2024 || y > 2099 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 60) return 0;
+  // days from 1970-01-01 (civil calendar, Howard Hinnant's algorithm)
+  int yy = y - (m <= 2); int era = yy / 400; int yoe = yy - era * 400;
+  int doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  long days = (long)era * 146097 + doe - 719468;
+  return (uint32_t)(days * 86400L + h * 3600L + mi * 60L + se);
+}
+
+// Set the clock from a server's Date header if it is valid and differs by more than 2 s
+int clockFix = 0;                          // seconds corrected (for the status line)
+void setClockFrom(const String& date) {
+  uint32_t t = parseHttpDate(date.c_str());
+  if (!t) return;
+  long diff = (long)t - (long)time(nullptr);
+  bool wasValid = timeValid();
+  if (!wasValid || diff > 2 || diff < -2) {
+    // Saved readings were stamped by the drifting clock: spread the correction over the time since the last sync
+    uint32_t nowBox = (uint32_t)time(nullptr);
+    if (wasValid && K.syncT > 0 && nowBox > K.syncT)
+      for (uint8_t i = 0; i < K.qn; i++) if (K.q[i].t > K.syncT)
+        K.q[i].t += (int32_t)((int64_t)diff * (int64_t)(K.q[i].t - K.syncT) / (int64_t)(nowBox - K.syncT));
+    struct timeval tv = { (time_t)t, 0 }; settimeofday(&tv, nullptr);
+    clockFix = wasValid ? (int)diff : 0;
+  }
+  K.syncT = (uint32_t)time(nullptr);
+}
 
 float readLineVolts() {
   uint32_t s = 0;
@@ -269,7 +311,10 @@ void readTiming(uint32_t &intervalS, bool &autoFast) {
   intervalS = K.lastInterval; autoFast = true;
   HTTPClient http; http.setTimeout(6000);
   http.begin(String("http://api.thingspeak.com/channels/") + TIMING_CHANNEL_ID + "/feeds/last.json");
-  if (http.GET() == 200) {
+  const char* hdr[] = { "Date" }; http.collectHeaders(hdr, 1);
+  int c = http.GET();
+  if (c > 0) setClockFrom(http.header("Date"));   // correct the sleep-clock drift
+  if (c == 200) {
     String b = http.getString();
     int i1 = b.indexOf("\"field1\":\""), i2 = b.indexOf("\"field2\":\"");
     if (i1 >= 0) { long v = b.substring(i1 + 10).toInt(); if (v >= MIN_INTERVAL_S && v <= 86400) intervalS = v; }
@@ -434,7 +479,7 @@ void setup() {
                   ";L=" + gL + ";R=" + gR + ";int=" + intervalS + ";next=" + nextS + ";fast=" + (fast ? 1 : 0) +
                   ";usb=" + (onUSB ? 1 : 0) + ";ota=" + otaResult + ";wake=" + K.wakeCount +
                   ";rst=" + resetName(why) + (autoRetry ? "+retry" : "") + ";tx=" + String(TX_DBM[usedTx], 1) +
-                  ";try=" + joinTries + ";q=" + K.qn;
+                  ";try=" + joinTries + ";q=" + K.qn + ";clk=" + clockFix;
   bool ok = false; int code = 0; String body; uint8_t upTries = 0, upUsed = K.upTx; int prevCode = 1;
   delay(300);                              // let a weak connection settle
   for (uint8_t a = 0; a < UP_COUNT && !ok; a++) {
