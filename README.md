@@ -55,6 +55,7 @@ The box hangs on the roof two concrete floors above the router, where the WiFi s
 | Board's tiny chip antenna is sensitive to transmit power | Tries **several transmit powers**, learns which one works for joining and which for sending, and remembers them across deep sleep |
 | Joins, but the upload is lost on the weak link | **Up to 3 upload tries** per reading, a re-join if the link drops, and the slower but longer-range **802.11b/g** modes after a failure |
 | Readings lost while WiFi is down | Up to **40 readings buffered** in RTC memory, then sent in one **ThingSpeak bulk update** with their real times (clock set by NTP) |
+| The sleep clock drifts a few minutes a day | **v1.4** corrects the clock from the server's time on every connection and spreads the correction over the buffered readings |
 | Box stuck if something hangs | **Task watchdog** restarts it; every reading reports the **restart reason**, the transmit power used and the number of tries |
 | Fixing code meant climbing to the roof | **OTA updates**: GitHub Actions builds the firmware, the box checks the website and installs new versions by itself |
 
@@ -105,7 +106,7 @@ Everything was hand-soldered on an 18 × 28 hole prototype board and tested in s
 | File | What it does |
 |---|---|
 | `index.html` | The dashboard: live data, 3D view, health panel, settings (served by GitHub Pages) |
-| `firmware/TankMonitor/TankMonitor.ino` | The rooftop box firmware (v1.3) |
+| `firmware/TankMonitor/TankMonitor.ino` | The rooftop box firmware (v1.4) |
 | `.github/workflows/firmware.yml` | Builds the firmware on GitHub and publishes it for over-the-air updates |
 | `ota/firmware.bin`, `ota/version.txt` | The latest firmware the box downloads by itself (made by the workflow) |
 | `firmware/tests/TankMonitor_Test1` | Bench test: temperature probe, battery line, WiFi scan (USB) |
