@@ -508,15 +508,15 @@ function cleanSeries(f,fld,k){const c=f.map(()=>NaN);let lg=null,lt=0,cand=null;
   for(let j=0;j<f.length;j++){const v=parseFloat(f[j][fld]),tm=Date.parse(f[j].created_at);
     if(isNaN(v)||v<k.f-8||v>k.e+8)continue;
     if(lg==null){c[j]=v;lg=v;lt=tm;continue}
-    if(Math.abs(v-lg)<=5+2.5*(tm-lt)/6e4){c[j]=v;lg=v;lt=tm;cand=null;continue}
-    if(cand&&Math.abs(v-cand.v)<=3+2.5*(tm-cand.t)/6e4){c[cand.j]=cand.v;c[j]=v;lg=v;lt=tm;cand=null;continue}
+    if(Math.abs(v-lg)<=5+2.5*Math.abs(tm-lt)/6e4){c[j]=v;lg=v;lt=tm;cand=null;continue}
+    if(cand&&Math.abs(v-cand.v)<=3+2.5*Math.abs(tm-cand.t)/6e4){c[cand.j]=cand.v;c[j]=v;lg=v;lt=tm;cand=null;continue}
     cand={v,t:tm,j}}
   return c}
 async function load(){
   try{
     const r=await tsFetch(`https://api.thingspeak.com/channels/${encodeURIComponent(cfg.ch)}/feeds.json?results=200&status=true`);
-    const d=await r.json();const f=((d&&d.feeds)||[]).filter(x=>{const b=parseFloat(x.field3);return b>2&&b<5});if(!f.length)throw 0;
-    const last=f.at(-1),now=Date.parse(last.created_at);
+    const d=await r.json();const f=((d&&d.feeds)||[]).filter(x=>{const b=parseFloat(x.field3);return b>2&&b<5}).sort((a,b)=>(+a.entry_id)-(+b.entry_id));if(!f.length)throw 0;   /* upload order: saved readings can carry the box's drifted clock */
+    const last=f.at(-1),now=Math.min(Date.parse(last.created_at),Date.now());
     st.s=parseStatus(last.status);
     const fld=i=>((i===0)!==!!cfg.swap)?'field1':'field2', key=i=>((i===0)!==!!cfg.swap)?'L':'R';
     [0,1].forEach(i=>{
@@ -578,6 +578,11 @@ $('makeLock').addEventListener('click',async()=>{const p=$('newPin').value.trim(
   $('lockOut').value='Making…';$('lockOut').value=await makeLock(p,cfg.wkey);$('newPin').value=''});
 $('copyLock').addEventListener('click',async()=>{const i=$('lockOut');i.select();let ok=false;try{await navigator.clipboard.writeText(i.value);ok=true}catch(e){try{ok=document.execCommand('copy')}catch(x){}}
   $('copyLock').textContent=ok?'Copied':'Select and copy';setTimeout(()=>$('copyLock').textContent='Copy',2500)});
+/* new page version published? reload (checked on open, every 10 min, and when the tab comes back) */
+const BUILD='202612231858';
+async function checkNewPage(){try{const h=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text();
+  const m=h.match(/const BUILD='(\d+)'/);if(m&&m[1]!==BUILD&&$('pinBg').hidden)location.reload()}catch(e){}}
+setInterval(checkNewPage,600000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkNewPage()});setTimeout(checkNewPage,5000);
 /* one-time setup link: …/#key=XXXXXXXXXXXXXXXX saves the timing key on this phone, then the key leaves the address bar */
 (()=>{const m=location.hash.match(/key=([A-Za-z0-9]{16})/);if(!m)return;
   cfg.wkey=m[1].toUpperCase();save();st.sent='This phone is set up: it can now change the update timing.';
