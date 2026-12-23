@@ -458,7 +458,11 @@ function renderStrip(){
   const secs=(Date.now()-st.at)/1000,nxt=expected()-secs;const every=st.loaded&&+st.s.int?` · every ${ivLabel(+st.s.int).replace('Real time','20 s').toLowerCase()}`:'';
   $('updLine').textContent=!st.at?(st.failed?"Can't load live data right now.":'Loading the latest reading…'):`Updated ${ago(secs).toLowerCase()} · ${online()?(nxt<=30?'next reading any moment':nxt<3600?`next in ${Math.ceil(nxt/60)} min`:`next in ${Math.round(nxt/3600)} h`):'box is overdue'}${every}`;
 }
-$('refresh').addEventListener('click',()=>{$('updLine').textContent='Refreshing…';load()});
+/* Refresh = reload the whole page from the server (a new address each time skips every cache), then fresh data */
+$('refresh').addEventListener('click',()=>{$('updLine').textContent='Refreshing…';
+  const u=new URL(location.href);u.searchParams.set('r',Date.now());location.replace(u.pathname+u.search)});
+/* tidy the address bar after such a reload */
+(()=>{const u=new URL(location.href);if(u.searchParams.has('r')){u.searchParams.delete('r');try{history.replaceState(null,'',u.pathname+(u.search||'')+u.hash)}catch(e){}}})();
 function render(){
   renderStrip();
   const t=cfg.t;
@@ -579,7 +583,7 @@ $('makeLock').addEventListener('click',async()=>{const p=$('newPin').value.trim(
 $('copyLock').addEventListener('click',async()=>{const i=$('lockOut');i.select();let ok=false;try{await navigator.clipboard.writeText(i.value);ok=true}catch(e){try{ok=document.execCommand('copy')}catch(x){}}
   $('copyLock').textContent=ok?'Copied':'Select and copy';setTimeout(()=>$('copyLock').textContent='Copy',2500)});
 /* new page version published? reload (checked on open, every 10 min, and when the tab comes back) */
-const BUILD='202612231858';
+const BUILD='202612231903';
 async function checkNewPage(){try{const h=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text();
   const m=h.match(/const BUILD='(\d+)'/);if(m&&m[1]!==BUILD&&$('pinBg').hidden)location.reload()}catch(e){}}
 setInterval(checkNewPage,600000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkNewPage()});setTimeout(checkNewPage,5000);
