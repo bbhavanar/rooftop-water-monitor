@@ -610,7 +610,7 @@ $('makeLock').addEventListener('click',async()=>{const p=$('newPin').value.trim(
 $('copyLock').addEventListener('click',async()=>{const i=$('lockOut');i.select();let ok=false;try{await navigator.clipboard.writeText(i.value);ok=true}catch(e){try{ok=document.execCommand('copy')}catch(x){}}
   $('copyLock').textContent=ok?'Copied':'Select and copy';setTimeout(()=>$('copyLock').textContent='Copy',2500)});
 /* new page version published? reload (checked on open, every 10 min, and when the tab comes back) */
-const BUILD='202612242115';
+const BUILD='202612242145';
 async function checkNewPage(){try{const h=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text();
   const m=h.match(/const BUILD='(\d+)'/);if(m&&m[1]!==BUILD&&$('pinBg').hidden)location.reload()}catch(e){}}
 setInterval(checkNewPage,600000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkNewPage()});setTimeout(checkNewPage,5000);
@@ -623,7 +623,9 @@ if(!cfg.wkey){cfg.ch=DEF.ch;cfg.tch=DEF.tch}   /* visitors always read the real 
 const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 let installEv=null;
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e});
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e;
+  /* Chrome only allows a direct install after about 30 s on the page: if the steps are open, say it is ready now */
+  if(!$('iosHint').hidden){$('hintTxt').innerHTML='✅ Ready now: tap <b>Install app</b> again to install.';}});
 if(standalone)$('installBtn').hidden=true;   /* already opened as the app */
 $('installBtn').addEventListener('click',async()=>{
   if(installEv){installEv.prompt();let ok=false;try{ok=(await installEv.userChoice).outcome==='accepted'}catch(e){}installEv=null;if(ok)$('installBtn').hidden=true;return}
@@ -643,7 +645,7 @@ addEventListener('appinstalled',()=>{$('installBtn').hidden=true});
     if(/Macintosh/.test(ua)&&/Safari/.test(ua)&&!/Chrome|Edg/.test(ua))return 'To install: in the menu bar choose <b>File</b> → <b>Add to Dock</b>.';
     if(/Firefox/.test(ua))return 'To install the app, open this link in <b>Chrome</b> or <b>Edge</b> and click <b>Install app</b>.';
     return 'To install: click the install icon in the address bar, or the browser menu → <b>Install</b>.'}
-  window.showSteps=()=>{$('hintTxt').innerHTML=steps();$('iosHint').hidden=false;$('iosHint').scrollIntoView({block:'nearest',behavior:'smooth'})};
+  window.showSteps=()=>{$('hintTxt').innerHTML=steps()+(and&&/Chrome\//.test(ua)&&!/SamsungBrowser|MiuiBrowser|; wv\)|Edg/.test(ua)?'<br><span style="color:var(--mute);font-size:13px">Or wait about 30 seconds on this page and tap <b>Install app</b> again.</span>':'');$('iosHint').hidden=false;$('iosHint').scrollIntoView({block:'nearest',behavior:'smooth'})};
   addEventListener('appinstalled',()=>{$('iosHint').hidden=true;$('installBtn').hidden=true});
   $('iosX').addEventListener('click',()=>{$('iosHint').hidden=true})}
 fillForm();renderTiming();render();load().then(restartPoll);loadTiming();setInterval(render,15000);
