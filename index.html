@@ -610,7 +610,7 @@ $('makeLock').addEventListener('click',async()=>{const p=$('newPin').value.trim(
 $('copyLock').addEventListener('click',async()=>{const i=$('lockOut');i.select();let ok=false;try{await navigator.clipboard.writeText(i.value);ok=true}catch(e){try{ok=document.execCommand('copy')}catch(x){}}
   $('copyLock').textContent=ok?'Copied':'Select and copy';setTimeout(()=>$('copyLock').textContent='Copy',2500)});
 /* new page version published? reload (checked on open, every 10 min, and when the tab comes back) */
-const BUILD='202612242145';
+const BUILD='202612242200';
 async function checkNewPage(){try{const h=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text();
   const m=h.match(/const BUILD='(\d+)'/);if(m&&m[1]!==BUILD&&$('pinBg').hidden)location.reload()}catch(e){}}
 setInterval(checkNewPage,600000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkNewPage()});setTimeout(checkNewPage,5000);
@@ -620,7 +620,8 @@ setInterval(checkNewPage,600000);document.addEventListener('visibilitychange',()
   try{history.replaceState(null,'',location.pathname+location.search)}catch(e){location.hash=''}})();
 if(!cfg.wkey){cfg.ch=DEF.ch;cfg.tch=DEF.tch}   /* visitors always read the real channels */
 /* ---------- app install ---------- */
-const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const inApp=/WaterMonitorApp/.test(navigator.userAgent);   /* opened inside our Android app */
+const standalone=inApp||matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 let installEv=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e;
@@ -628,8 +629,14 @@ addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e;
   if(!$('iosHint').hidden){$('hintTxt').innerHTML='✅ Ready now: tap <b>Install app</b> again to install.';}});
 if(standalone)$('installBtn').hidden=true;   /* already opened as the app */
 $('installBtn').addEventListener('click',async()=>{
+  /* Android: download the real app file straight away */
+  if(/android/i.test(navigator.userAgent)){
+    let ok=false;try{ok=(await fetch('apk/water-monitor.apk',{method:'HEAD',cache:'no-store'})).ok}catch(e){}
+    if(ok){location.href='apk/water-monitor.apk';
+      $('hintTxt').innerHTML='⬇️ <b>Downloading the app…</b><br>When it finishes, tap <b>Open</b> (or the file in your notifications) → <b>Install</b>.<br><span style="color:var(--mute);font-size:13px">The first time, Android may ask to allow installing from this browser: tap <b>Settings</b> → turn on <b>Allow</b> → go back → <b>Install</b>.</span>';
+      $('iosHint').hidden=false;return}}
   if(installEv){installEv.prompt();let ok=false;try{ok=(await installEv.userChoice).outcome==='accepted'}catch(e){}installEv=null;if(ok)$('installBtn').hidden=true;return}
-  showSteps()});   /* no direct install in this browser: show how to do it here */
+  showSteps()});   /* iPhone and others: show how to do it here */
 addEventListener('appinstalled',()=>{$('installBtn').hidden=true});
 /* no Install button in this browser: show the steps that work here */
 {const ua=navigator.userAgent,ios=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),and=/android/i.test(ua);

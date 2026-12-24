@@ -13,7 +13,7 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.includes('/ota/')) return; /* live data, fonts, 3D library: straight to the internet */
+  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.includes('/ota/') || u.pathname.includes('/apk/')) return; /* live data, fonts, 3D library: straight to the internet */
   e.respondWith(
     fetch(e.request, {cache: 'no-store'}).then(r => {
       if (r.ok && (e.request.mode === 'navigate' || SHELL.some(s => u.pathname.endsWith(s.replace('./', ''))))) {
