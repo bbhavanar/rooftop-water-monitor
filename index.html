@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Water Level Monitor</title>
+<!-- app: install on the home screen, full screen, own icon -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b2a4a">
+<link rel="icon" type="image/png" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Water Monitor">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -42,11 +51,22 @@ button,input{font:inherit}
 .ctl{position:absolute;left:0;right:0;bottom:8px;display:flex;justify-content:center;align-items:center;gap:10px;pointer-events:none}
 .ctl span{font-size:12px;color:var(--mute);white-space:nowrap}
 .ctl button{pointer-events:auto;min-height:36px;border:0;border-radius:999px;padding:0 14px;background:var(--card);color:var(--ink);font-size:13px;font-weight:600;box-shadow:var(--shadow);cursor:pointer}
+.brand{display:flex;align-items:center;gap:12px}
+.brand img{border-radius:11px;box-shadow:0 4px 14px rgba(4,17,31,.35);flex:none}
+.brand h1{flex:1}
+#installBtn{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:40px;border:0;border-radius:999px;padding:0 16px;background:linear-gradient(135deg,#0b2a4a,#1565d8);color:#fff;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(21,101,216,.35)}
+#installBtn[hidden],.iosHint[hidden]{display:none}
+.iosHint{margin-top:10px;padding:10px 40px 10px 14px;border-radius:14px;background:var(--card);box-shadow:var(--shadow);font-size:14px;position:relative}
+.iosHint svg{vertical-align:-2px}
+#iosX{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;background:none;color:var(--mute);font-size:22px;cursor:pointer}
+@media (display-mode:standalone){#installBtn,.iosHint{display:none!important}}
 .nogl{position:absolute;inset:0;display:none;place-items:center;color:var(--mute);font-size:14px;text-align:center;padding:20px}
 </style>
 <header class="hero">
   <div class="wrap">
-    <h1>Water Level Monitor</h1>
+    <div class="brand"><img src="icons/icon-192.png" alt="" width="44" height="44"><h1>Water Level Monitor</h1>
+      <button type="button" id="installBtn" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Install app</button></div>
+    <div class="iosHint" id="iosHint" hidden>To install: tap <b>Share</b> <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v13M8 7l4-4 4 4M5 12v8h14v-8"/></svg> then <b>Add to Home Screen</b>. <button type="button" id="iosX" aria-label="Close">×</button></div>
     <div class="lead"><span class="dot" id="dot"></span><span id="lead">Loading…</span></div>
   </div>
   <div class="wrap" style="padding:0">
@@ -587,7 +607,7 @@ $('makeLock').addEventListener('click',async()=>{const p=$('newPin').value.trim(
 $('copyLock').addEventListener('click',async()=>{const i=$('lockOut');i.select();let ok=false;try{await navigator.clipboard.writeText(i.value);ok=true}catch(e){try{ok=document.execCommand('copy')}catch(x){}}
   $('copyLock').textContent=ok?'Copied':'Select and copy';setTimeout(()=>$('copyLock').textContent='Copy',2500)});
 /* new page version published? reload (checked on open, every 10 min, and when the tab comes back) */
-const BUILD='202612241905';
+const BUILD='202612241955';
 async function checkNewPage(){try{const h=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text();
   const m=h.match(/const BUILD='(\d+)'/);if(m&&m[1]!==BUILD&&$('pinBg').hidden)location.reload()}catch(e){}}
 setInterval(checkNewPage,600000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkNewPage()});setTimeout(checkNewPage,5000);
@@ -596,6 +616,16 @@ setInterval(checkNewPage,600000);document.addEventListener('visibilitychange',()
   cfg.wkey=m[1].toUpperCase();save();st.sent='This phone is set up: it can now change the update timing.';
   try{history.replaceState(null,'',location.pathname+location.search)}catch(e){location.hash=''}})();
 if(!cfg.wkey){cfg.ch=DEF.ch;cfg.tch=DEF.tch}   /* visitors always read the real channels */
+/* ---------- app install ---------- */
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+let installEv=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e;if(!standalone)$('installBtn').hidden=false});
+$('installBtn').addEventListener('click',async()=>{if(!installEv)return;installEv.prompt();try{await installEv.userChoice}catch(e){}installEv=null;$('installBtn').hidden=true});
+addEventListener('appinstalled',()=>{$('installBtn').hidden=true});
+{const ios=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);let off=false;try{off=localStorage.getItem('wm-ioshint')==='0'}catch(e){}
+  if(ios&&!standalone&&!off)$('iosHint').hidden=false;
+  $('iosX').addEventListener('click',()=>{$('iosHint').hidden=true;try{localStorage.setItem('wm-ioshint','0')}catch(e){}})}
 fillForm();renderTiming();render();load().then(restartPoll);loadTiming();setInterval(render,15000);
 
 
