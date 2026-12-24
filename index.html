@@ -335,6 +335,8 @@ function renderTiming(){
 }
 /* every ThingSpeak call: never from the phone's cache, give up after 12 s */
 async function tsFetch(u){const c=new AbortController(),to=setTimeout(()=>c.abort(),12000);
+  /* a unique number on every call: without it ThingSpeak's servers sometimes hand back an older copy */
+  u+=(u.includes('?')?'&':'?')+'_='+Date.now()+Math.floor(Math.random()*1e4);
   try{const r=await fetch(u,{cache:'no-store',signal:c.signal});if(!r.ok)throw new Error('HTTP '+r.status);return r}finally{clearTimeout(to)}}
 function boxNow(){const b=+st.s.int;if(!st.loaded||!b)return '';
   return b===cfg.iv?`Rooftop box is using ${ivLabel(b)} ✓`:`Rooftop box is using ${ivLabel(b)} now, it switches to ${ivLabel(cfg.iv)} at its next wake-up.`}
@@ -520,6 +522,8 @@ async function load(){
   try{
     const r=await tsFetch(`https://api.thingspeak.com/channels/${encodeURIComponent(cfg.ch)}/feeds.json?results=200&status=true`);
     const d=await r.json();const f=((d&&d.feeds)||[]).filter(x=>{const b=parseFloat(x.field3);return b>2&&b<5}).sort((a,b)=>(+a.entry_id)-(+b.entry_id));if(!f.length)throw 0;   /* upload order: saved readings can carry the box's drifted clock */
+    /* never step back: an older copy than what is already shown is ignored */
+    const lid=+f.at(-1).entry_id;if(st.loaded&&st.maxId&&lid<st.maxId&&st.maxId-lid<50){st.failed=false;render();renderTiming();return}st.maxId=lid;
     const last=f.at(-1),now=Math.min(Date.parse(last.created_at),Date.now());
     st.s=parseStatus(last.status);
     const fld=i=>((i===0)!==!!cfg.swap)?'field1':'field2', key=i=>((i===0)!==!!cfg.swap)?'L':'R';
@@ -583,7 +587,7 @@ $('makeLock').addEventListener('click',async()=>{const p=$('newPin').value.trim(
 $('copyLock').addEventListener('click',async()=>{const i=$('lockOut');i.select();let ok=false;try{await navigator.clipboard.writeText(i.value);ok=true}catch(e){try{ok=document.execCommand('copy')}catch(x){}}
   $('copyLock').textContent=ok?'Copied':'Select and copy';setTimeout(()=>$('copyLock').textContent='Copy',2500)});
 /* new page version published? reload (checked on open, every 10 min, and when the tab comes back) */
-const BUILD='202612231903';
+const BUILD='202612241905';
 async function checkNewPage(){try{const h=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text();
   const m=h.match(/const BUILD='(\d+)'/);if(m&&m[1]!==BUILD&&$('pinBg').hidden)location.reload()}catch(e){}}
 setInterval(checkNewPage,600000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkNewPage()});setTimeout(checkNewPage,5000);
