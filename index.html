@@ -60,12 +60,15 @@ button,input{font:inherit}
 .iosHint svg{vertical-align:-2px}
 #iosX{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;background:none;color:var(--mute);font-size:22px;cursor:pointer}
 @media (display-mode:standalone){#installBtn,.iosHint{display:none!important}}
+.tag:empty{display:none}
+/* small phones: a shorter button so the title stays on two lines */
+@media (max-width:380px){#installBtn{padding:0 12px;font-size:13px}#installBtn .lg{display:none}.brand{gap:10px}.brand img{width:38px;height:38px}.brand h1{font-size:25px}}
 .nogl{position:absolute;inset:0;display:none;place-items:center;color:var(--mute);font-size:14px;text-align:center;padding:20px}
 </style>
 <header class="hero">
   <div class="wrap">
     <div class="brand"><img src="icons/icon-192.png" alt="" width="44" height="44"><h1>Water Level Monitor</h1>
-      <button type="button" id="installBtn" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Install app</button></div>
+      <button type="button" id="installBtn" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Install<span class="lg">&nbsp;app</span></button></div>
     <div class="iosHint" id="iosHint" hidden>To install: tap <b>Share</b> <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v13M8 7l4-4 4 4M5 12v8h14v-8"/></svg> then <b>Add to Home Screen</b>. <button type="button" id="iosX" aria-label="Close">×</button></div>
     <div class="lead"><span class="dot" id="dot"></span><span id="lead">Loading…</span></div>
   </div>
@@ -607,7 +610,7 @@ $('makeLock').addEventListener('click',async()=>{const p=$('newPin').value.trim(
 $('copyLock').addEventListener('click',async()=>{const i=$('lockOut');i.select();let ok=false;try{await navigator.clipboard.writeText(i.value);ok=true}catch(e){try{ok=document.execCommand('copy')}catch(x){}}
   $('copyLock').textContent=ok?'Copied':'Select and copy';setTimeout(()=>$('copyLock').textContent='Copy',2500)});
 /* new page version published? reload (checked on open, every 10 min, and when the tab comes back) */
-const BUILD='202612241955';
+const BUILD='202612242005';
 async function checkNewPage(){try{const h=await (await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'})).text();
   const m=h.match(/const BUILD='(\d+)'/);if(m&&m[1]!==BUILD&&$('pinBg').hidden)location.reload()}catch(e){}}
 setInterval(checkNewPage,600000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkNewPage()});setTimeout(checkNewPage,5000);
